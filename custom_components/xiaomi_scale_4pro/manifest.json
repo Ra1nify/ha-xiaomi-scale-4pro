@@ -11,6 +11,7 @@
       "connectable": false
     }
   ],
+  "categories": ["sensor"],
   "codeowners": ["@Ra1nify"],
   "config_flow": true,
   "dependencies": ["bluetooth_adapters"],
