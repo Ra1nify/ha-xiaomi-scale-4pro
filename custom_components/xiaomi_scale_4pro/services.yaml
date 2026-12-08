@@ -1,0 +1,109 @@
+assign_record:
+  name: Assign weigh-in record
+  description: Manually archive or reassign a weigh-in from the logcat to a household member or Guest.
+  fields:
+    target:
+      name: Target person
+      description: Member name, member_id, or "guest".
+      required: true
+      example: "Member 1"
+      selector:
+        text:
+    log_id:
+      name: Log ID
+      description: Optional log_id from sensor.weigh_in_log attributes (defaults to the most recent weigh-in).
+      required: false
+      example: 1
+      selector:
+        number:
+          min: 1
+          mode: box
+    mac:
+      name: Scale MAC address
+      description: Optional MAC address if you have multiple scales configured.
+      required: false
+      example: "24:64:77:58:7A:07"
+      selector:
+        text:
+
+get_history:
+  name: Query member weigh-in history
+  description: Return current state, trend metrics, and historical weigh-in records for a household member.
+  fields:
+    member:
+      name: Household member
+      description: Member name or member_id.
+      required: true
+      example: "Member 1"
+      selector:
+        text:
+    start_time:
+      name: Start Unix timestamp
+      required: false
+      selector:
+        number:
+          min: 0
+          mode: box
+    end_time:
+      name: End Unix timestamp
+      required: false
+      selector:
+        number:
+          min: 0
+          mode: box
+    index:
+      name: Record index (0 = latest)
+      required: false
+      selector:
+        number:
+          min: 0
+          mode: box
+    limit:
+      name: Max records
+      required: false
+      default: 20
+      selector:
+        number:
+          min: 1
+          max: 200
+          mode: box
+    mac:
+      name: Scale MAC address
+      required: false
+      selector:
+        text:
+
+cloud_sync:
+  name: Sync with Xiaomi Cloud
+  description: Bi-directionally sync members and weigh-in records with Mi Home Cloud (requires Cloud Sync authorization).
+  fields:
+    direction:
+      name: Sync direction
+      required: false
+      default: "both"
+      selector:
+        select:
+          options:
+            - "both"
+            - "mi_to_ha"
+            - "ha_to_mi"
+    write_mode:
+      name: Write mode
+      description: "merge (append missing records) or overwrite (replace target records)."
+      required: false
+      default: "merge"
+      selector:
+        select:
+          options:
+            - "merge"
+            - "overwrite"
+    member:
+      name: Specific HA member (optional)
+      required: false
+      selector:
+        text:
+    mac:
+      name: Scale MAC address
+      required: false
+      selector:
+        text:

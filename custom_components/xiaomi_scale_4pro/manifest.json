@@ -1,0 +1,22 @@
+{
+  "domain": "xiaomi_scale_4pro",
+  "name": "Xiaomi Body Composition Scale 4 Pro",
+  "bluetooth": [
+    {
+      "service_data_uuid": "0000fe95-0000-1000-8000-00805f9b34fb",
+      "connectable": false
+    },
+    {
+      "local_name": "Mijia Scale 4 Pro*",
+      "connectable": false
+    }
+  ],
+  "codeowners": ["@Ra1nify"],
+  "config_flow": true,
+  "dependencies": ["bluetooth_adapters"],
+  "documentation": "https://github.com/Ra1nify/ha-xiaomi-scale-4pro",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/Ra1nify/ha-xiaomi-scale-4pro/issues",
+  "requirements": [],
+  "version": "0.3.0"
+}

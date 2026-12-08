@@ -1,0 +1,231 @@
+{
+  "title": "Xiaomi Body Composition Scale 4 Pro",
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "title": "Select Device",
+        "description": "Select a discovered scale or enter MAC manually.",
+        "data": {
+          "mac": "Device"
+        }
+      },
+      "manual": {
+        "title": "Manual Setup",
+        "description": "Configure MAC address and BLE credentials.",
+        "data": {
+          "mac": "MAC Address",
+          "bindkey": "BLE Bindkey (32 hex)",
+          "ble_token": "BLE Token (24 hex, optional)",
+          "enable_gatt": "Active GATT"
+        }
+      },
+      "bluetooth_confirm": {
+        "title": "Configure Scale",
+        "description": "Device {mac}. Configure BLE credentials.",
+        "data": {
+          "bindkey": "BLE Bindkey (32 hex)",
+          "ble_token": "BLE Token (24 hex, optional)",
+          "enable_gatt": "Active GATT"
+        }
+      }
+    },
+    "error": {
+      "invalid_mac": "Invalid MAC format.",
+      "invalid_bindkey": "Bindkey must be 32 hex chars.",
+      "invalid_ble_token": "BLE Token must be empty or 24 hex chars."
+    },
+    "abort": {
+      "already_configured": "Already configured.",
+      "not_supported": "Unsupported device."
+    }
+  },
+  "config_subentries": {
+    "member": {
+      "entry_type": "Member",
+      "initiate_flow": {
+        "user": "Add Member",
+        "reconfigure": "Edit Member"
+      },
+      "step": {
+        "user": {
+          "title": "Add Member",
+          "description": "Create member profile (max 16).",
+          "data": {
+            "name": "Name",
+            "height": "Height (cm)",
+            "age": "Age",
+            "sex": "Sex",
+            "profile_id": "Scale Profile ID (0 = auto)",
+            "reference_weight": "Reference Weight (kg, 0 = auto)",
+            "reference_impedance": "Reference 50 kHz Impedance (Ω, 0 = auto)"
+          }
+        },
+        "reconfigure": {
+          "title": "Edit Member",
+          "description": "Update member profile.",
+          "data": {
+            "name": "Name",
+            "height": "Height (cm)",
+            "age": "Age",
+            "sex": "Sex",
+            "profile_id": "Scale Profile ID (0 = auto)",
+            "reference_weight": "Reference Weight (kg, 0 = auto)",
+            "reference_impedance": "Reference 50 kHz Impedance (Ω, 0 = auto)"
+          }
+        }
+      },
+      "abort": {
+        "max_members_reached": "Member limit (16) reached.",
+        "reconfigure_successful": "Member updated."
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Settings",
+        "description": "BLE/GATT configuration and cloud sync.",
+        "menu_options": {
+          "settings": "BLE Keys & GATT",
+          "cloud_fetch": "Fetch Cloud Slots",
+          "cloud_bind": "Bind Cloud Users",
+          "cloud_sync_menu": "Sync Cloud Data",
+          "cloud_auth": "Cloud QR Auth",
+          "cloud_disable": "Disable Cloud Sync"
+        }
+      },
+      "settings": {
+        "title": "BLE Keys & GATT",
+        "description": "Update BLE credentials and GATT toggle.",
+        "data": {
+          "bindkey": "BLE Bindkey (32 hex)",
+          "ble_token": "BLE Token (24 hex, optional)",
+          "enable_gatt": "Active GATT"
+        }
+      },
+      "cloud_fetch": {
+        "title": "Cloud Slots ({used}/{max_mi})",
+        "description": "Mi Home slots:\n\n{slots}"
+      },
+      "cloud_bind": {
+        "title": "Bind Users",
+        "description": "Pair HAOS ({ha_count}) with Mi Home ({mi_count}/6)."
+      },
+      "cloud_sync_menu": {
+        "title": "Sync Direction",
+        "description": "Select sync direction.",
+        "menu_options": {
+          "cloud_sync_mi_to_ha": "Mi Home -> HAOS",
+          "cloud_sync_ha_to_mi": "HAOS -> Mi Home"
+        }
+      },
+      "cloud_sync_mi_to_ha": {
+        "title": "Mi Home -> HAOS",
+        "description": "HAOS {ha_used}/{ha_max} | Mi Home {mi_used}/{mi_max}. Format: HAOS | Mi Home.",
+        "data": {
+          "sync_pairs": "Sync",
+          "overwrite_pairs": "Overwrite (unchecked = merge)"
+        }
+      },
+      "cloud_sync_ha_to_mi": {
+        "title": "HAOS -> Mi Home",
+        "description": "HAOS {ha_used}/{ha_max} | Mi Home {mi_used}/{mi_max}. Format: HAOS | Mi Home.",
+        "data": {
+          "sync_pairs": "Sync",
+          "overwrite_pairs": "Overwrite (unchecked = merge)"
+        }
+      },
+      "cloud_auth": {
+        "title": "Cloud Region",
+        "description": "Select Xiaomi Cloud region.",
+        "data": {
+          "cloud_region": "Region"
+        }
+      },
+      "cloud_qr": {
+        "title": "QR Authorization",
+        "description": "![QR]({qr_url})\n\n{login_url}"
+      },
+      "cloud_disable": {
+        "title": "Cloud Sync Disabled"
+      }
+    },
+    "progress": {
+      "wait_qr": "Waiting for QR confirmation..."
+    },
+    "error": {
+      "invalid_bindkey": "Bindkey must be 32 hex chars.",
+      "invalid_ble_token": "BLE Token must be empty or 24 hex chars.",
+      "cloud_auth_failed": "Cloud login failed.",
+      "cloud_slot_limit": "Slot limit exceeded (HAOS 16 / Mi Home 6).",
+      "cloud_slot_stale": "Bound cloud slot missing. Re-fetch and re-bind.",
+      "cloud_bind_conflict": "Duplicate Mi Home binding.",
+      "cloud_no_selection": "Select at least one row.",
+      "cloud_sync_failed": "Cloud sync failed."
+    },
+    "abort": {
+      "cloud_qr_timeout": "QR login timed out.",
+      "not_loaded": "Integration not loaded."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "weight": { "name": "Weight" },
+      "live_weight": { "name": "Live weight" },
+      "measure_status": { "name": "Measurement status" },
+      "last_person": { "name": "Last person" },
+      "weigh_in_log": { "name": "Weigh-in logcat" },
+      "guest_weight": { "name": "Guest weight" },
+      "small_object_weight": { "name": "Small object weight" },
+      "pet_weight": { "name": "Pet weight" },
+      "baby_weight": { "name": "Baby weight" },
+      "balance_duration": { "name": "Balance duration" },
+      "heart_rate": { "name": "Heart rate" },
+      "impedance_low": { "name": "Impedance (50 kHz)" },
+      "impedance_high": { "name": "Impedance (250 kHz)" },
+      "battery_status": { "name": "Battery status" },
+      "offline_records_count": { "name": "Offline records" },
+      "signal_strength": { "name": "Signal strength" },
+      "bmi": { "name": "BMI" },
+      "body_fat": { "name": "Body fat" },
+      "muscle_mass": { "name": "Muscle mass" },
+      "water": { "name": "Water" },
+      "bone_mass": { "name": "Bone mass" },
+      "bmr": { "name": "Basal metabolic rate" },
+      "visceral_fat": { "name": "Visceral fat" },
+      "protein": { "name": "Protein" },
+      "lean_body_mass": { "name": "Lean body mass" },
+      "ideal_weight": { "name": "Ideal weight" },
+      "metabolic_age": { "name": "Metabolic age" },
+      "body_score": { "name": "Body score" },
+      "body_type": { "name": "Body type" },
+      "weight_change": { "name": "Weight change" },
+      "body_fat_change": { "name": "Body fat change" },
+      "weight_7d_avg": { "name": "7-day average weight" },
+      "weight_30d_change": { "name": "30-day weight change" },
+      "trend_direction": { "name": "Weight trend" },
+      "weight_control": { "name": "Weight control" },
+      "fat_control": { "name": "Fat control" },
+      "muscle_control": { "name": "Muscle control" },
+      "last_weigh_in": { "name": "Last weigh-in" },
+      "summary": { "name": "Summary" }
+    },
+    "binary_sensor": {
+      "stabilized": { "name": "Stabilized" }
+    },
+    "select": {
+      "scale_unit": { "name": "Display unit" },
+      "work_mode": { "name": "Work mode" }
+    },
+    "switch": {
+      "heart_rate_switch": { "name": "Heart rate measurement" },
+      "fast_reconnection": { "name": "Fast reconnection" },
+      "active_gatt": { "name": "Active GATT" }
+    },
+    "button": {
+      "release_bluetooth": { "name": "Release Bluetooth (5 min)" },
+      "cloud_sync": { "name": "Sync Xiaomi Cloud" }
+    }
+  }
+}

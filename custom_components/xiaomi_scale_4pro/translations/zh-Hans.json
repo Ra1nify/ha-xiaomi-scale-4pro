@@ -1,0 +1,231 @@
+{
+  "title": "小米体脂秤 4 Pro",
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "title": "选择设备",
+        "description": "选择已发现设备或手动输入 MAC。",
+        "data": {
+          "mac": "设备"
+        }
+      },
+      "manual": {
+        "title": "手动配置",
+        "description": "输入设备 MAC 与蓝牙密钥。",
+        "data": {
+          "mac": "MAC 地址",
+          "bindkey": "BLE Bindkey（32 位十六进制）",
+          "ble_token": "BLE Token（24 位十六进制，选填）",
+          "enable_gatt": "主动 GATT"
+        }
+      },
+      "bluetooth_confirm": {
+        "title": "配置设备",
+        "description": "设备 {mac}。输入蓝牙密钥。",
+        "data": {
+          "bindkey": "BLE Bindkey（32 位十六进制）",
+          "ble_token": "BLE Token（24 位十六进制，选填）",
+          "enable_gatt": "主动 GATT"
+        }
+      }
+    },
+    "error": {
+      "invalid_mac": "MAC 格式无效。",
+      "invalid_bindkey": "Bindkey 须为 32 位十六进制。",
+      "invalid_ble_token": "BLE Token 须为空或 24 位十六进制。"
+    },
+    "abort": {
+      "already_configured": "设备已配置。",
+      "not_supported": "不支持的设备。"
+    }
+  },
+  "config_subentries": {
+    "member": {
+      "entry_type": "成员",
+      "initiate_flow": {
+        "user": "添加成员",
+        "reconfigure": "编辑成员"
+      },
+      "step": {
+        "user": {
+          "title": "添加成员",
+          "description": "创建成员档案（上限 16）。",
+          "data": {
+            "name": "名称",
+            "height": "身高 (cm)",
+            "age": "年龄",
+            "sex": "性别",
+            "profile_id": "秤端档案 ID（0 = 自动）",
+            "reference_weight": "参考体重（kg，0 = 自动）",
+            "reference_impedance": "参考 50 kHz 阻抗（Ω，0 = 自动）"
+          }
+        },
+        "reconfigure": {
+          "title": "编辑成员",
+          "description": "更新成员档案。",
+          "data": {
+            "name": "名称",
+            "height": "身高 (cm)",
+            "age": "年龄",
+            "sex": "性别",
+            "profile_id": "秤端档案 ID（0 = 自动）",
+            "reference_weight": "参考体重（kg，0 = 自动）",
+            "reference_impedance": "参考 50 kHz 阻抗（Ω，0 = 自动）"
+          }
+        }
+      },
+      "abort": {
+        "max_members_reached": "已达成员上限（16）。",
+        "reconfigure_successful": "已更新成员。"
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "设置",
+        "description": "蓝牙密钥配置与云端同步。",
+        "menu_options": {
+          "settings": "蓝牙密钥与 GATT",
+          "cloud_fetch": "抓取云端槽位",
+          "cloud_bind": "绑定云端用户",
+          "cloud_sync_menu": "同步云端数据",
+          "cloud_auth": "云端扫码授权",
+          "cloud_disable": "停用云端同步"
+        }
+      },
+      "settings": {
+        "title": "蓝牙密钥与 GATT",
+        "description": "更新蓝牙密钥与 GATT 开关。",
+        "data": {
+          "bindkey": "BLE Bindkey（32 位十六进制）",
+          "ble_token": "BLE Token（24 位十六进制，选填）",
+          "enable_gatt": "主动 GATT"
+        }
+      },
+      "cloud_fetch": {
+        "title": "云端槽位（{used}/{max_mi}）",
+        "description": "米家槽位：\n\n{slots}"
+      },
+      "cloud_bind": {
+        "title": "绑定用户",
+        "description": "HAOS（{ha_count}）与米家（{mi_count}/6）用户配对。"
+      },
+      "cloud_sync_menu": {
+        "title": "同步方向",
+        "description": "选择同步方向。",
+        "menu_options": {
+          "cloud_sync_mi_to_ha": "米家 -> HAOS",
+          "cloud_sync_ha_to_mi": "HAOS -> 米家"
+        }
+      },
+      "cloud_sync_mi_to_ha": {
+        "title": "米家 -> HAOS",
+        "description": "HAOS {ha_used}/{ha_max} | 米家 {mi_used}/{mi_max}。格式：HAOS | 米家。",
+        "data": {
+          "sync_pairs": "同步",
+          "overwrite_pairs": "覆写（未选则叠加）"
+        }
+      },
+      "cloud_sync_ha_to_mi": {
+        "title": "HAOS -> 米家",
+        "description": "HAOS {ha_used}/{ha_max} | 米家 {mi_used}/{mi_max}。格式：HAOS | 米家。",
+        "data": {
+          "sync_pairs": "同步",
+          "overwrite_pairs": "覆写（未选则叠加）"
+        }
+      },
+      "cloud_auth": {
+        "title": "云端区域",
+        "description": "选择小米云端区域。",
+        "data": {
+          "cloud_region": "区域"
+        }
+      },
+      "cloud_qr": {
+        "title": "扫码授权",
+        "description": "![QR]({qr_url})\n\n{login_url}"
+      },
+      "cloud_disable": {
+        "title": "已停用云端同步"
+      }
+    },
+    "progress": {
+      "wait_qr": "等待扫码确认..."
+    },
+    "error": {
+      "invalid_bindkey": "Bindkey 须为 32 位十六进制。",
+      "invalid_ble_token": "BLE Token 须为空或 24 位十六进制。",
+      "cloud_auth_failed": "云端登录失败。",
+      "cloud_slot_limit": "超出槽位上限（HAOS 16 / 米家 6）。",
+      "cloud_slot_stale": "已绑定的云端槽位不存在。请重新抓取并绑定。",
+      "cloud_bind_conflict": "存在重复的米家绑定。",
+      "cloud_no_selection": "至少选择一项。",
+      "cloud_sync_failed": "云端同步失败。"
+    },
+    "abort": {
+      "cloud_qr_timeout": "扫码超时。",
+      "not_loaded": "集成未加载。"
+    }
+  },
+  "entity": {
+    "sensor": {
+      "weight": { "name": "体重" },
+      "live_weight": { "name": "实时体重" },
+      "measure_status": { "name": "测量状态" },
+      "last_person": { "name": "最近成员" },
+      "weigh_in_log": { "name": "称重日志" },
+      "guest_weight": { "name": "访客体重" },
+      "small_object_weight": { "name": "小物件重量" },
+      "pet_weight": { "name": "抱宠体重" },
+      "baby_weight": { "name": "抱婴体重" },
+      "balance_duration": { "name": "平衡时长" },
+      "heart_rate": { "name": "心率" },
+      "impedance_low": { "name": "低频阻抗 (50 kHz)" },
+      "impedance_high": { "name": "高频阻抗 (250 kHz)" },
+      "battery_status": { "name": "电池状态" },
+      "offline_records_count": { "name": "离线记录数" },
+      "signal_strength": { "name": "信号强度" },
+      "bmi": { "name": "BMI" },
+      "body_fat": { "name": "体脂率" },
+      "muscle_mass": { "name": "肌肉量" },
+      "water": { "name": "水分" },
+      "bone_mass": { "name": "骨量" },
+      "bmr": { "name": "基础代谢率" },
+      "visceral_fat": { "name": "内脏脂肪" },
+      "protein": { "name": "蛋白质" },
+      "lean_body_mass": { "name": "去脂体重" },
+      "ideal_weight": { "name": "理想体重" },
+      "metabolic_age": { "name": "身体年龄" },
+      "body_score": { "name": "身体得分" },
+      "body_type": { "name": "体型" },
+      "weight_change": { "name": "体重变化" },
+      "body_fat_change": { "name": "体脂变化" },
+      "weight_7d_avg": { "name": "7 天均值" },
+      "weight_30d_change": { "name": "30 天变化" },
+      "trend_direction": { "name": "体重趋势" },
+      "weight_control": { "name": "体重控制" },
+      "fat_control": { "name": "脂肪控制" },
+      "muscle_control": { "name": "肌肉控制" },
+      "last_weigh_in": { "name": "最近称重时间" },
+      "summary": { "name": "摘要" }
+    },
+    "binary_sensor": {
+      "stabilized": { "name": "测量完成" }
+    },
+    "select": {
+      "scale_unit": { "name": "显示单位" },
+      "work_mode": { "name": "工作模式" }
+    },
+    "switch": {
+      "heart_rate_switch": { "name": "心率检测" },
+      "fast_reconnection": { "name": "快速回连" },
+      "active_gatt": { "name": "主动 GATT" }
+    },
+    "button": {
+      "release_bluetooth": { "name": "让出蓝牙 (5 分钟)" },
+      "cloud_sync": { "name": "同步小米云端" }
+    }
+  }
+}

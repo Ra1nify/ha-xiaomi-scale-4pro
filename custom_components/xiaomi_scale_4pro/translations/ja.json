@@ -1,0 +1,231 @@
+{
+  "title": "Xiaomi 体組成計 4 Pro",
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "title": "デバイス選択",
+        "description": "検出された体組成計を選択または MAC を入力。",
+        "data": {
+          "mac": "デバイス"
+        }
+      },
+      "manual": {
+        "title": "手動設定",
+        "description": "MAC アドレスと BLE キーを入力。",
+        "data": {
+          "mac": "MAC アドレス",
+          "bindkey": "BLE Bindkey (32桁16進)",
+          "ble_token": "BLE Token (24桁16進・任意)",
+          "enable_gatt": "アクティブ GATT"
+        }
+      },
+      "bluetooth_confirm": {
+        "title": "デバイス設定",
+        "description": "デバイス {mac}。BLE キーを入力。",
+        "data": {
+          "bindkey": "BLE Bindkey (32桁16進)",
+          "ble_token": "BLE Token (24桁16進・任意)",
+          "enable_gatt": "アクティブ GATT"
+        }
+      }
+    },
+    "error": {
+      "invalid_mac": "MAC 形式が無効です。",
+      "invalid_bindkey": "Bindkey は32桁の16進数です。",
+      "invalid_ble_token": "BLE Token は空または24桁の16進数です。"
+    },
+    "abort": {
+      "already_configured": "設定済みです。",
+      "not_supported": "非対応デバイスです。"
+    }
+  },
+  "config_subentries": {
+    "member": {
+      "entry_type": "メンバー",
+      "initiate_flow": {
+        "user": "メンバー追加",
+        "reconfigure": "メンバー編集"
+      },
+      "step": {
+        "user": {
+          "title": "メンバー追加",
+          "description": "メンバーを作成 (上限16)。",
+          "data": {
+            "name": "名前",
+            "height": "身長 (cm)",
+            "age": "年齢",
+            "sex": "性別",
+            "profile_id": "本体プロファイル ID (0 = 自動)",
+            "reference_weight": "基準体重 (kg, 0 = 自動)",
+            "reference_impedance": "基準 50 kHz インピーダンス (Ω, 0 = 自動)"
+          }
+        },
+        "reconfigure": {
+          "title": "メンバー編集",
+          "description": "メンバー情報を更新。",
+          "data": {
+            "name": "名前",
+            "height": "身長 (cm)",
+            "age": "年齢",
+            "sex": "性別",
+            "profile_id": "本体プロファイル ID (0 = 自動)",
+            "reference_weight": "基準体重 (kg, 0 = 自動)",
+            "reference_impedance": "基準 50 kHz インピーダンス (Ω, 0 = 自動)"
+          }
+        }
+      },
+      "abort": {
+        "max_members_reached": "メンバー上限 (16) に達しました。",
+        "reconfigure_successful": "更新しました。"
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "設定",
+        "description": "BLE/GATT 設定とクラウド同期。",
+        "menu_options": {
+          "settings": "BLE キー & GATT",
+          "cloud_fetch": "クラウド枠を取得",
+          "cloud_bind": "ユーザー紐付け",
+          "cloud_sync_menu": "クラウド同期",
+          "cloud_auth": "クラウド QR 認証",
+          "cloud_disable": "クラウド同期を無効化"
+        }
+      },
+      "settings": {
+        "title": "BLE キー & GATT",
+        "description": "BLE キーと GATT を更新。",
+        "data": {
+          "bindkey": "BLE Bindkey (32桁16進)",
+          "ble_token": "BLE Token (24桁16進・任意)",
+          "enable_gatt": "アクティブ GATT"
+        }
+      },
+      "cloud_fetch": {
+        "title": "クラウド枠 ({used}/{max_mi})",
+        "description": "Mi Home 枠：\n\n{slots}"
+      },
+      "cloud_bind": {
+        "title": "ユーザー紐付け",
+        "description": "HAOS ({ha_count}) と Mi Home ({mi_count}/6) を紐付け。"
+      },
+      "cloud_sync_menu": {
+        "title": "同期方向",
+        "description": "同期方向を選択。",
+        "menu_options": {
+          "cloud_sync_mi_to_ha": "Mi Home -> HAOS",
+          "cloud_sync_ha_to_mi": "HAOS -> Mi Home"
+        }
+      },
+      "cloud_sync_mi_to_ha": {
+        "title": "Mi Home -> HAOS",
+        "description": "HAOS {ha_used}/{ha_max} | Mi Home {mi_used}/{mi_max}。形式：HAOS | Mi Home。",
+        "data": {
+          "sync_pairs": "同期",
+          "overwrite_pairs": "上書き (未選択は追記)"
+        }
+      },
+      "cloud_sync_ha_to_mi": {
+        "title": "HAOS -> Mi Home",
+        "description": "HAOS {ha_used}/{ha_max} | Mi Home {mi_used}/{mi_max}。形式：HAOS | Mi Home。",
+        "data": {
+          "sync_pairs": "同期",
+          "overwrite_pairs": "上書き (未選択は追記)"
+        }
+      },
+      "cloud_auth": {
+        "title": "クラウド地域",
+        "description": "Xiaomi クラウド地域を選択。",
+        "data": {
+          "cloud_region": "地域"
+        }
+      },
+      "cloud_qr": {
+        "title": "QR 認証",
+        "description": "![QR]({qr_url})\n\n{login_url}"
+      },
+      "cloud_disable": {
+        "title": "クラウド同期を無効化しました"
+      }
+    },
+    "progress": {
+      "wait_qr": "QR 確認待機中..."
+    },
+    "error": {
+      "invalid_bindkey": "Bindkey は32桁の16進数です。",
+      "invalid_ble_token": "BLE Token は空または24桁の16進数です。",
+      "cloud_auth_failed": "ログイン失敗。",
+      "cloud_slot_limit": "枠上限超過 (HAOS 16 / Mi Home 6)。",
+      "cloud_slot_stale": "紐付け先のクラウド枠が存在しません。再取得してください。",
+      "cloud_bind_conflict": "重複した紐付けです。",
+      "cloud_no_selection": "1件以上選択してください。",
+      "cloud_sync_failed": "同期失敗。"
+    },
+    "abort": {
+      "cloud_qr_timeout": "QR タイムアウト。",
+      "not_loaded": "未ロードです。"
+    }
+  },
+  "entity": {
+    "sensor": {
+      "weight": { "name": "体重" },
+      "live_weight": { "name": "リアルタイム体重" },
+      "measure_status": { "name": "測定状態" },
+      "last_person": { "name": "直近ユーザー" },
+      "weigh_in_log": { "name": "測定ログ" },
+      "guest_weight": { "name": "ゲスト体重" },
+      "small_object_weight": { "name": "小物重量" },
+      "pet_weight": { "name": "ペット体重" },
+      "baby_weight": { "name": "ベビー体重" },
+      "balance_duration": { "name": "バランス時間" },
+      "heart_rate": { "name": "心拍数" },
+      "impedance_low": { "name": "低周波インピーダンス (50 kHz)" },
+      "impedance_high": { "name": "高周波インピーダンス (250 kHz)" },
+      "battery_status": { "name": "電池状態" },
+      "offline_records_count": { "name": "オフライン記録数" },
+      "signal_strength": { "name": "信号強度" },
+      "bmi": { "name": "BMI" },
+      "body_fat": { "name": "体脂肪率" },
+      "muscle_mass": { "name": "筋肉量" },
+      "water": { "name": "体水分率" },
+      "bone_mass": { "name": "骨量" },
+      "bmr": { "name": "基礎代謝量" },
+      "visceral_fat": { "name": "内臓脂肪" },
+      "protein": { "name": "タンパク質" },
+      "lean_body_mass": { "name": "除脂肪体重" },
+      "ideal_weight": { "name": "標準体重" },
+      "metabolic_age": { "name": "体内年齢" },
+      "body_score": { "name": "体スコア" },
+      "body_type": { "name": "体型" },
+      "weight_change": { "name": "体重変化" },
+      "body_fat_change": { "name": "体脂肪変化" },
+      "weight_7d_avg": { "name": "7日平均" },
+      "weight_30d_change": { "name": "30日変化" },
+      "trend_direction": { "name": "体重トレンド" },
+      "weight_control": { "name": "体重コントロール" },
+      "fat_control": { "name": "脂肪コントロール" },
+      "muscle_control": { "name": "筋肉コントロール" },
+      "last_weigh_in": { "name": "最終測定時刻" },
+      "summary": { "name": "サマリー" }
+    },
+    "binary_sensor": {
+      "stabilized": { "name": "測定完了" }
+    },
+    "select": {
+      "scale_unit": { "name": "表示単位" },
+      "work_mode": { "name": "動作モード" }
+    },
+    "switch": {
+      "heart_rate_switch": { "name": "心拍測定" },
+      "fast_reconnection": { "name": "高速再接続" },
+      "active_gatt": { "name": "アクティブ GATT" }
+    },
+    "button": {
+      "release_bluetooth": { "name": "Bluetooth 解放 (5分)" },
+      "cloud_sync": { "name": "Xiaomi クラウド同期" }
+    }
+  }
+}

@@ -1,0 +1,26 @@
+# Upstream fork working copy
+xiaomi-ble/
+
+# Sensitive captures, logs, keys, and extracted app data
+captures/
+*.log
+*.cfa
+*.pcap
+*.pcapng
+*.key
+.env
+.env.*
+secrets.*
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

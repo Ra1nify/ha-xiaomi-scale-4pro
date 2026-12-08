@@ -1,0 +1,231 @@
+{
+  "title": "샤오미 체지방 체중계 4 Pro",
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "title": "기기 선택",
+        "description": "검색된 기기를 선택하거나 MAC을 직접 입력.",
+        "data": {
+          "mac": "기기"
+        }
+      },
+      "manual": {
+        "title": "수동 설정",
+        "description": "MAC 주소와 BLE 키 입력.",
+        "data": {
+          "mac": "MAC 주소",
+          "bindkey": "BLE Bindkey (32자 16진수)",
+          "ble_token": "BLE Token (24자 16진수, 선택)",
+          "enable_gatt": "활성 GATT"
+        }
+      },
+      "bluetooth_confirm": {
+        "title": "기기 설정",
+        "description": "기기 {mac}. BLE 키 입력.",
+        "data": {
+          "bindkey": "BLE Bindkey (32자 16진수)",
+          "ble_token": "BLE Token (24자 16진수, 선택)",
+          "enable_gatt": "활성 GATT"
+        }
+      }
+    },
+    "error": {
+      "invalid_mac": "MAC 형식이 잘못되었습니다.",
+      "invalid_bindkey": "Bindkey는 32자 16진수여야 합니다.",
+      "invalid_ble_token": "BLE Token은 비어 있거나 24자 16진수여야 합니다."
+    },
+    "abort": {
+      "already_configured": "이미 설정되었습니다.",
+      "not_supported": "지원하지 않는 기기입니다."
+    }
+  },
+  "config_subentries": {
+    "member": {
+      "entry_type": "구성원",
+      "initiate_flow": {
+        "user": "구성원 추가",
+        "reconfigure": "구성원 편집"
+      },
+      "step": {
+        "user": {
+          "title": "구성원 추가",
+          "description": "구성원 프로필 생성 (최대 16).",
+          "data": {
+            "name": "이름",
+            "height": "신장 (cm)",
+            "age": "나이",
+            "sex": "성별",
+            "profile_id": "체중계 프로필 ID (0 = 자동)",
+            "reference_weight": "기준 체중 (kg, 0 = 자동)",
+            "reference_impedance": "기준 50 kHz 임피던스 (Ω, 0 = 자동)"
+          }
+        },
+        "reconfigure": {
+          "title": "구성원 편집",
+          "description": "구성원 프로필 수정.",
+          "data": {
+            "name": "이름",
+            "height": "신장 (cm)",
+            "age": "나이",
+            "sex": "성별",
+            "profile_id": "체중계 프로필 ID (0 = 자동)",
+            "reference_weight": "기준 체중 (kg, 0 = 자동)",
+            "reference_impedance": "기준 50 kHz 임피던스 (Ω, 0 = 자동)"
+          }
+        }
+      },
+      "abort": {
+        "max_members_reached": "구성원 한도(16)에 도달했습니다.",
+        "reconfigure_successful": "수정되었습니다."
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "설정",
+        "description": "BLE/GATT 설정 및 클라우드 동기화.",
+        "menu_options": {
+          "settings": "BLE 키 & GATT",
+          "cloud_fetch": "클라우드 슬롯 조회",
+          "cloud_bind": "클라우드 사용자 연결",
+          "cloud_sync_menu": "클라우드 동기화",
+          "cloud_auth": "클라우드 QR 인증",
+          "cloud_disable": "클라우드 동기화 끄기"
+        }
+      },
+      "settings": {
+        "title": "BLE 키 & GATT",
+        "description": "BLE 키 및 GATT 설정 변경.",
+        "data": {
+          "bindkey": "BLE Bindkey (32자 16진수)",
+          "ble_token": "BLE Token (24자 16진수, 선택)",
+          "enable_gatt": "활성 GATT"
+        }
+      },
+      "cloud_fetch": {
+        "title": "클라우드 슬롯 ({used}/{max_mi})",
+        "description": "Mi Home 슬롯:\n\n{slots}"
+      },
+      "cloud_bind": {
+        "title": "사용자 연결",
+        "description": "HAOS ({ha_count}) - Mi Home ({mi_count}/6) 연결."
+      },
+      "cloud_sync_menu": {
+        "title": "동기화 방향",
+        "description": "동기화 방향 선택.",
+        "menu_options": {
+          "cloud_sync_mi_to_ha": "Mi Home -> HAOS",
+          "cloud_sync_ha_to_mi": "HAOS -> Mi Home"
+        }
+      },
+      "cloud_sync_mi_to_ha": {
+        "title": "Mi Home -> HAOS",
+        "description": "HAOS {ha_used}/{ha_max} | Mi Home {mi_used}/{mi_max}. 형식: HAOS | Mi Home.",
+        "data": {
+          "sync_pairs": "동기화",
+          "overwrite_pairs": "덮어쓰기 (미선택 시 병합)"
+        }
+      },
+      "cloud_sync_ha_to_mi": {
+        "title": "HAOS -> Mi Home",
+        "description": "HAOS {ha_used}/{ha_max} | Mi Home {mi_used}/{mi_max}. 형식: HAOS | Mi Home.",
+        "data": {
+          "sync_pairs": "동기화",
+          "overwrite_pairs": "덮어쓰기 (미선택 시 병합)"
+        }
+      },
+      "cloud_auth": {
+        "title": "클라우드 지역",
+        "description": "샤오미 클라우드 지역 선택.",
+        "data": {
+          "cloud_region": "지역"
+        }
+      },
+      "cloud_qr": {
+        "title": "QR 인증",
+        "description": "![QR]({qr_url})\n\n{login_url}"
+      },
+      "cloud_disable": {
+        "title": "클라우드 동기화 비활성화됨"
+      }
+    },
+    "progress": {
+      "wait_qr": "QR 확인 대기 중..."
+    },
+    "error": {
+      "invalid_bindkey": "Bindkey는 32자 16진수여야 합니다.",
+      "invalid_ble_token": "BLE Token은 비어 있거나 24자 16진수여야 합니다.",
+      "cloud_auth_failed": "클라우드 로그인 실패.",
+      "cloud_slot_limit": "슬롯 한도 초과 (HAOS 16 / Mi Home 6).",
+      "cloud_slot_stale": "연결된 클라우드 슬롯이 없습니다. 다시 조회 후 연결하세요.",
+      "cloud_bind_conflict": "중복 연결입니다.",
+      "cloud_no_selection": "하나 이상 선택하세요.",
+      "cloud_sync_failed": "동기화 실패."
+    },
+    "abort": {
+      "cloud_qr_timeout": "QR 시간 초과.",
+      "not_loaded": "통합이 로드되지 않았습니다."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "weight": { "name": "체중" },
+      "live_weight": { "name": "실시간 체중" },
+      "measure_status": { "name": "측정 상태" },
+      "last_person": { "name": "최근 사용자" },
+      "weigh_in_log": { "name": "측정 로그" },
+      "guest_weight": { "name": "게스트 체중" },
+      "small_object_weight": { "name": "소형 물체 무게" },
+      "pet_weight": { "name": "반려동물 체중" },
+      "baby_weight": { "name": "아기 체중" },
+      "balance_duration": { "name": "균형 시간" },
+      "heart_rate": { "name": "심박수" },
+      "impedance_low": { "name": "저주파 임피던스 (50 kHz)" },
+      "impedance_high": { "name": "고주파 임피던스 (250 kHz)" },
+      "battery_status": { "name": "배터리 상태" },
+      "offline_records_count": { "name": "오프라인 기록 수" },
+      "signal_strength": { "name": "신호 강도" },
+      "bmi": { "name": "BMI" },
+      "body_fat": { "name": "체지방률" },
+      "muscle_mass": { "name": "근육량" },
+      "water": { "name": "체수분" },
+      "bone_mass": { "name": "골량" },
+      "bmr": { "name": "기초대사량" },
+      "visceral_fat": { "name": "내장지방" },
+      "protein": { "name": "단백질" },
+      "lean_body_mass": { "name": "제지방량" },
+      "ideal_weight": { "name": "표준 체중" },
+      "metabolic_age": { "name": "신체 나이" },
+      "body_score": { "name": "신체 점수" },
+      "body_type": { "name": "체형" },
+      "weight_change": { "name": "체중 변화" },
+      "body_fat_change": { "name": "체지방 변화" },
+      "weight_7d_avg": { "name": "7일 평균" },
+      "weight_30d_change": { "name": "30일 변화" },
+      "trend_direction": { "name": "체중 추세" },
+      "weight_control": { "name": "체중 조절" },
+      "fat_control": { "name": "지방 조절" },
+      "muscle_control": { "name": "근육 조절" },
+      "last_weigh_in": { "name": "최근 측정 시각" },
+      "summary": { "name": "요약" }
+    },
+    "binary_sensor": {
+      "stabilized": { "name": "측정 완료" }
+    },
+    "select": {
+      "scale_unit": { "name": "표시 단위" },
+      "work_mode": { "name": "작동 모드" }
+    },
+    "switch": {
+      "heart_rate_switch": { "name": "심박 측정" },
+      "fast_reconnection": { "name": "빠른 재연결" },
+      "active_gatt": { "name": "활성 GATT" }
+    },
+    "button": {
+      "release_bluetooth": { "name": "블루투스 해제 (5분)" },
+      "cloud_sync": { "name": "샤오미 클라우드 동기화" }
+    }
+  }
+}
