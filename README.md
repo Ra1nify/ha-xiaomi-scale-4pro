@@ -4,6 +4,9 @@ Home Assistant custom integration for Xiaomi Body Composition Scale 4 Pro (`xiao
 
 [English (en-US)](README.md) | [Chinese (Simplified)](README.zh-Hans.md) | [Chinese (Traditional)](README.zh-Hant.md) | [French](README.fr.md) | [Japanese](README.ja.md) | [Korean](README.ko.md)
 
+## Preview
+<img width="1491" height="797" alt="image" src="https://github.com/user-attachments/assets/1bfb4119-de42-4305-aa59-c42696fb6717" />
+
 ## Hardware
 
 - Model: `MJTZC05YM` (`xiaomi.scales.s401`)
