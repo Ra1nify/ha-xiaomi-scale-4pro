@@ -9,6 +9,14 @@ from typing import Any
 MAX_RECORDS_PER_MEMBER = 200
 MAX_LOGCAT_ENTRIES = 100
 DEDUP_WINDOW_SECONDS = 15
+# A single weigh-in reaches the logcat once per BLE path (passive / GATT /
+# offline replay).  Those copies share the scale timestamp and report the same
+# weight with 0.1-0.01 kg resolution, so they collapse on a tight window; people
+# who step on one after another differ in both timestamp and weight.
+SAME_WEIGH_IN_SECONDS = 3
+SAME_WEIGH_IN_WEIGHT_KG = 0.5
+# Assigned-to buckets shared by several people: never fold two of them together.
+SHARED_LOGCAT_TARGETS = frozenset({"guest", "small_object"})
 SECONDS_PER_DAY = 86400
 
 
@@ -140,6 +148,31 @@ class MemberHistoryManager:
         """Return logcat entries (oldest to newest)."""
         return list(self._logcat)
 
+    @staticmethod
+    def _is_same_weigh_in(
+        existing: WeighInLogEntry, timestamp: int, weight: float, assigned_to: str
+    ) -> bool:
+        """Return True when a new logcat write belongs to an existing weigh-in.
+
+        The 15 s window only exists to fold the duplicate copies produced by the
+        passive / GATT / offline paths; it must never fold two different people
+        into a single logcat entry.  ``guest`` and ``small_object`` are shared
+        buckets, so two of them 8 s apart are two different people.
+        """
+        delta = abs(existing.timestamp - timestamp)
+        if delta == 0:
+            return True
+        if (
+            delta <= SAME_WEIGH_IN_SECONDS
+            and abs(existing.weight - weight) <= SAME_WEIGH_IN_WEIGHT_KG
+        ):
+            return True
+        return (
+            delta <= DEDUP_WINDOW_SECONDS
+            and assigned_to not in SHARED_LOGCAT_TARGETS
+            and existing.assigned_to == assigned_to
+        )
+
     def append_logcat(
         self,
         timestamp: int,
@@ -156,10 +189,14 @@ class MemberHistoryManager:
         impedance_high: float | None = None,
         profile_id: int | None = None,
     ) -> WeighInLogEntry:
-        """Append or merge a weigh-in into the global logcat (deduplicated within 15s)."""
+        """Append or merge a weigh-in into the global logcat.
+
+        Duplicate reports of one weigh-in are merged; a different person who
+        steps on shortly afterwards keeps its own entry.
+        """
         for idx in range(len(self._logcat) - 1, -1, -1):
             existing = self._logcat[idx]
-            if abs(existing.timestamp - timestamp) <= DEDUP_WINDOW_SECONDS:
+            if self._is_same_weigh_in(existing, timestamp, weight, assigned_to):
                 merged = replace(
                     existing,
                     timestamp=max(existing.timestamp, timestamp),

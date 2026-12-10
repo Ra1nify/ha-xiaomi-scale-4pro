@@ -30,6 +30,12 @@ _REGION_HOSTS: dict[str, str] = {
     "i2": "https://i2.api.io.mi.com/app",
 }
 
+# Cloud record paging: getUserDataByPage has no page number, only a time window.
+CLOUD_RECORD_BEGIN_MS = 1640966400000  # 2022-01-01T00:00:00Z
+CLOUD_RECORD_PAGE_SIZE = 100
+CLOUD_RECORD_MAX = 1000
+CLOUD_RECORD_MAX_PAGES = 20
+
 
 class CloudAuthError(Exception):
     """Raised when Xiaomi Cloud authentication is missing, expired, or rejected."""
@@ -504,12 +510,10 @@ class XiaomiScaleCloudClient:
             },
         )
 
-    async def get_user_records(
-        self, account_id: str, begin_ms: int = 1640966400000, end_ms: int | None = None
+    async def _request_record_page(
+        self, account_id: str, begin_ms: int, end_ms: int
     ) -> list[dict[str, Any]]:
-        """Fetch cloud weigh-in records for a specific Mi Home accountId."""
-        if end_ms is None:
-            end_ms = int(time.time() * 1000)
+        """Fetch a single time-windowed page of cloud weigh-in records."""
         res = await self.request(
             "/eco/common/scale/getUserDataByPage",
             {
@@ -519,12 +523,57 @@ class XiaomiScaleCloudClient:
                 "accountId": account_id,
                 "beginTime": begin_ms,
                 "endTime": end_ms,
-                "pageSize": 100,
+                "pageSize": CLOUD_RECORD_PAGE_SIZE,
             },
         )
         if isinstance(res, list):
             return res
         return list((res or {}).get("list", []) or [])
+
+    async def get_user_records(
+        self,
+        account_id: str,
+        begin_ms: int = CLOUD_RECORD_BEGIN_MS,
+        end_ms: int | None = None,
+    ) -> list[dict[str, Any]]:
+        """Fetch *all* cloud weigh-in records for a specific Mi Home accountId.
+
+        The endpoint takes no page number, only a begin/end window, so the whole
+        history is collected by repeatedly moving the end of the window to just
+        before the oldest record already received.
+        """
+        end = end_ms if end_ms is not None else int(time.time() * 1000)
+        collected: dict[int, dict[str, Any]] = {}
+
+        for _ in range(CLOUD_RECORD_MAX_PAGES):
+            batch = await self._request_record_page(account_id, begin_ms, end)
+            if not batch:
+                break
+
+            fresh = 0
+            for record in batch:
+                key = int(record.get("createTime", 0) or 0)
+                if key not in collected:
+                    collected[key] = record
+                    fresh += 1
+
+            oldest = min(
+                (int(r.get("createTime", 0) or 0) for r in batch), default=0
+            )
+            if (
+                fresh == 0
+                or len(batch) < CLOUD_RECORD_PAGE_SIZE
+                or oldest <= begin_ms
+                or len(collected) >= CLOUD_RECORD_MAX
+            ):
+                break
+
+            next_end = oldest - 1
+            if next_end >= end:
+                break
+            end = next_end
+
+        return [collected[key] for key in sorted(collected)]
 
     async def batch_add_records(
         self, member: CloudMember, snapshots: list[WeighInSnapshot]

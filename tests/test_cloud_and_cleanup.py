@@ -1,105 +1,50 @@
-"""Unit tests for offline >=160 tiered cleanup and optional Xiaomi Cloud sync."""
+"""Unit tests for offline ``>=160`` tiered cleanup and optional Xiaomi Cloud sync."""
 
-import importlib.util
-import pathlib
-import sys
-import types
+import asyncio
 
 import pytest
 
-PKG_DIR = (
-    pathlib.Path(__file__).resolve().parents[1]
-    / "custom_components"
-    / "xiaomi_scale_4pro"
-)
-if "xiaomi_scale_4pro" not in sys.modules:
-    pkg = types.ModuleType("xiaomi_scale_4pro")
-    pkg.__path__ = [str(PKG_DIR)]
-    sys.modules["xiaomi_scale_4pro"] = pkg
+from conftest import load_module
+
+identifier = load_module("identifier")
+cloud = load_module("cloud")
+offline = load_module("gatt.offline")
+
+select_offline_cleanup_idxs = offline.select_offline_cleanup_idxs
 
 
-def _load(name: str):
-    full = f"xiaomi_scale_4pro.{name}"
-    if full in sys.modules:
-        return sys.modules[full]
-    spec = importlib.util.spec_from_file_location(full, PKG_DIR / f"{name}.py")
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[full] = mod
-    spec.loader.exec_module(mod)
-    return mod
-
-
-const = _load("const")
-history = _load("history")
-identifier = _load("identifier")
-cloud = _load("cloud")
-offline = _load("gatt.offline") if "xiaomi_scale_4pro.gatt.offline" in sys.modules else None
-if offline is None:
-    if "xiaomi_scale_4pro.gatt" not in sys.modules:
-        gpkg = types.ModuleType("xiaomi_scale_4pro.gatt")
-        gpkg.__path__ = [str(PKG_DIR / "gatt")]
-        sys.modules["xiaomi_scale_4pro.gatt"] = gpkg
-    offline = _load("gatt/offline") if False else None
-    spec = importlib.util.spec_from_file_location(
-        "xiaomi_scale_4pro.gatt.offline", PKG_DIR / "gatt" / "offline.py"
+def _record(index: int, profile_id: int, timestamp: int | None = None):
+    return offline.StoredRecord(
+        index=index,
+        profile_id=profile_id,
+        weight_kg=70.0,
+        timestamp=timestamp if timestamp is not None else 2000 + index,
+        impedance_low_ohm=None,
+        impedance_high_ohm=None,
     )
-    offline = importlib.util.module_from_spec(spec)
-    sys.modules["xiaomi_scale_4pro.gatt.offline"] = offline
-    spec.loader.exec_module(offline)
-
-
-def _select_cleanup(records):
-    if len(records) < const.OFFLINE_CLEANUP_THRESHOLD:
-        return []
-    guests = sorted(
-        (r for r in records if not r.profile_id),
-        key=lambda r: (r.timestamp, r.index),
-    )
-    if guests:
-        return [r.index for r in guests[: const.OFFLINE_CLEANUP_BATCH]]
-    registered = sorted(
-        (r for r in records if r.profile_id),
-        key=lambda r: (r.timestamp, r.index),
-    )
-    return [r.index for r in registered[: const.OFFLINE_CLEANUP_BATCH]]
 
 
 def test_offline_cleanup_below_160_does_nothing():
-    recs = [
-        offline.StoredRecord(
-            index=i, profile_id=0, weight_kg=60.0, timestamp=1000 + i,
-            impedance_low_ohm=None, impedance_high_ohm=None,
-        )
-        for i in range(159)
-    ]
-    assert _select_cleanup(recs) == []
+    records = [_record(i, profile_id=0) for i in range(159)]
+    assert select_offline_cleanup_idxs(records) == []
 
 
 def test_offline_cleanup_prefers_8_oldest_guests():
-    recs = [
-        offline.StoredRecord(
-            index=i,
-            profile_id=1 if i < 150 else 0,
-            weight_kg=70.0,
-            timestamp=2000 + i,
-            impedance_low_ohm=None,
-            impedance_high_ohm=None,
-        )
-        for i in range(160)
-    ]
-    # Indices 150..159 are Guests; oldest 8 should be selected
-    assert _select_cleanup(recs) == list(range(150, 158))
+    # 150 registered records then 10 guest records: only guests may be pruned.
+    records = [_record(i, profile_id=1 if i < 150 else 0) for i in range(160)]
+    assert select_offline_cleanup_idxs(records) == list(range(150, 158))
 
 
-def test_offline_cleanup_falls_back_to_8_oldest_registered_when_no_guests():
-    recs = [
-        offline.StoredRecord(
-            index=i, profile_id=1, weight_kg=70.0, timestamp=2000 + i,
-            impedance_low_ohm=None, impedance_high_ohm=None,
-        )
-        for i in range(160)
-    ]
-    assert _select_cleanup(recs) == list(range(8))
+def test_offline_cleanup_falls_back_to_8_oldest_registered():
+    records = [_record(i, profile_id=1) for i in range(160)]
+    assert select_offline_cleanup_idxs(records) == list(range(8))
+
+
+def test_offline_cleanup_never_prunes_when_only_guests_are_recent():
+    # Guests exist but are the newest records; cleanup still targets the oldest
+    # guests (the scale keeps registered history longer than guest history).
+    records = [_record(i, profile_id=0 if i < 3 else 1) for i in range(160)]
+    assert select_offline_cleanup_idxs(records) == [0, 1, 2]
 
 
 def test_cloud_slot_capacity_checks():
@@ -110,12 +55,20 @@ def test_cloud_slot_capacity_checks():
     # Mi Home > 6 -> error
     with pytest.raises(cloud.CloudSlotLimitError):
         cloud.check_sync_slot_capacity(
-            ha_count=5, mi_count=5, unbound_ha_count=2, unbound_mi_count=0, direction="ha_to_mi"
+            ha_count=5,
+            mi_count=5,
+            unbound_ha_count=2,
+            unbound_mi_count=0,
+            direction="ha_to_mi",
         )
     # HAOS > 16 -> error
     with pytest.raises(cloud.CloudSlotLimitError):
         cloud.check_sync_slot_capacity(
-            ha_count=15, mi_count=3, unbound_ha_count=0, unbound_mi_count=2, direction="mi_to_ha"
+            ha_count=15,
+            mi_count=3,
+            unbound_ha_count=0,
+            unbound_mi_count=2,
+            direction="mi_to_ha",
         )
 
 
@@ -164,4 +117,56 @@ def test_build_sync_pairs_and_stale_slot_validation():
     pairs2 = cloud.build_sync_pairs(all_ha, mi_users, {"ha1": "acc1"})
     new_ha_pairs = [p for p in pairs2 if p.ha_member_id and p.mi_account_id is None]
     with pytest.raises(cloud.CloudSlotLimitError):
-        cloud.validate_sync_plan("ha_to_mi", new_ha_pairs, all_ha, mi_users, {"ha1": "acc1"})
+        cloud.validate_sync_plan(
+            "ha_to_mi", new_ha_pairs, all_ha, mi_users, {"ha1": "acc1"}
+        )
+
+
+def _cloud_client(fetch_page):
+    """Build a client whose single record page is replaced by ``fetch_page``."""
+    client = cloud.XiaomiScaleCloudClient(
+        None,  # type: ignore[arg-type]  # only used by request(), not here
+        cloud.CloudCredentials(user_id="u", service_token="t", ssecurity="s"),
+    )
+    client._request_record_page = fetch_page  # type: ignore[method-assign]
+    return client
+
+
+def test_get_user_records_pages_through_full_history():
+    """History larger than one page (100) must be fully collected."""
+    begin = 1700000000000
+    records = [
+        {"createTime": begin + i * 60_000, "data": "{}"} for i in range(250)
+    ]
+    calls: list[tuple[int, int]] = []
+
+    async def fake_page(_account_id, begin_ms, end_ms):
+        calls.append((begin_ms, end_ms))
+        window = [r for r in records if begin_ms <= r["createTime"] <= end_ms]
+        return window[-cloud.CLOUD_RECORD_PAGE_SIZE :]
+
+    client = _cloud_client(fake_page)
+    fetched = asyncio.run(client.get_user_records("acc", begin_ms=begin))
+
+    assert len(fetched) == 250
+    assert [r["createTime"] for r in fetched] == sorted(r["createTime"] for r in records)
+    assert len(calls) >= 3
+
+
+def test_get_user_records_stops_when_server_repeats_the_same_page():
+    """A server that ignores the window must not loop forever."""
+    begin = 1699000000000
+    same_page = [
+        {"createTime": 1700000000000 + i * 60_000, "data": "{}"} for i in range(100)
+    ]
+    calls: list[tuple[int, int]] = []
+
+    async def fake_page(_account_id, begin_ms, end_ms):
+        calls.append((begin_ms, end_ms))
+        return same_page
+
+    client = _cloud_client(fake_page)
+    fetched = asyncio.run(client.get_user_records("acc", begin_ms=begin))
+
+    assert len(fetched) == 100
+    assert len(calls) == 2  # second page adds nothing -> stop

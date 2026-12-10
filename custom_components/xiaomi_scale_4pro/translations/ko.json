@@ -145,7 +145,7 @@
       },
       "cloud_qr": {
         "title": "QR 인증",
-        "description": "![QR]({qr_url})\n\n{login_url}"
+        "description": "![QR]({qr_url})\n\n{login_url}\n\nMi Home 앱으로 QR 코드를 스캔한 뒤 이 양식을 제출하세요."
       },
       "cloud_disable": {
         "title": "클라우드 동기화 비활성화됨"
@@ -158,6 +158,7 @@
       "invalid_bindkey": "Bindkey는 32자 16진수여야 합니다.",
       "invalid_ble_token": "BLE Token은 비어 있거나 24자 16진수여야 합니다.",
       "cloud_auth_failed": "클라우드 로그인 실패.",
+      "cloud_qr_expired": "QR 코드가 만료되어 새 QR 코드를 생성했습니다.",
       "cloud_slot_limit": "슬롯 한도 초과 (HAOS 16 / Mi Home 6).",
       "cloud_slot_stale": "연결된 클라우드 슬롯이 없습니다. 다시 조회 후 연결하세요.",
       "cloud_bind_conflict": "중복 연결입니다.",

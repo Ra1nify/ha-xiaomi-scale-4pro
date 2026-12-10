@@ -145,7 +145,7 @@
       },
       "cloud_qr": {
         "title": "Autorisation QR",
-        "description": "![QR]({qr_url})\n\n{login_url}"
+        "description": "![QR]({qr_url})\n\n{login_url}\n\nScannez le QR code avec l'application Mi Home, puis validez ce formulaire."
       },
       "cloud_disable": {
         "title": "Synchronisation cloud désactivée"
@@ -158,6 +158,7 @@
       "invalid_bindkey": "Bindkey : 32 caractères hexadécimaux.",
       "invalid_ble_token": "BLE Token : vide ou 24 caractères hexadécimaux.",
       "cloud_auth_failed": "Échec de connexion cloud.",
+      "cloud_qr_expired": "Le QR code a expiré ; un nouveau a été généré.",
       "cloud_slot_limit": "Quota dépassé (HAOS 16 / Mi Home 6).",
       "cloud_slot_stale": "Emplacement cloud lié introuvable. Actualisez et reliez.",
       "cloud_bind_conflict": "Liaison Mi Home en double.",

@@ -1,33 +1,8 @@
 """Unit tests for persistent weigh-in history, trend engine, and logcat."""
 
-import importlib.util
-import pathlib
-import sys
-import types
+from conftest import load_module
 
-PKG_DIR = (
-    pathlib.Path(__file__).resolve().parents[1]
-    / "custom_components"
-    / "xiaomi_scale_4pro"
-)
-if "xiaomi_scale_4pro" not in sys.modules:
-    pkg = types.ModuleType("xiaomi_scale_4pro")
-    pkg.__path__ = [str(PKG_DIR)]
-    sys.modules["xiaomi_scale_4pro"] = pkg
-
-
-def _load(name: str):
-    full = f"xiaomi_scale_4pro.{name}"
-    if full in sys.modules:
-        return sys.modules[full]
-    spec = importlib.util.spec_from_file_location(full, PKG_DIR / f"{name}.py")
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[full] = mod
-    spec.loader.exec_module(mod)
-    return mod
-
-
-hist = _load("history")
+hist = load_module("history")
 MemberHistoryManager = hist.MemberHistoryManager
 WeighInSnapshot = hist.WeighInSnapshot
 
@@ -84,6 +59,106 @@ def test_logcat_persistence_and_manual_reassignment():
     assert len(restored.logcat) == 1
     assert restored.logcat[0].assigned_name == "Alice"
     assert restored.logcat[0].body_fat == 23.4
+
+
+def test_logcat_keeps_two_people_apart_within_the_dedup_window():
+    """Two weigh-ins 8 s apart are two people, not one duplicate report."""
+    mgr = MemberHistoryManager()
+    t0 = 1796650000
+    first = mgr.append_logcat(
+        timestamp=t0,
+        weight=70.5,
+        assigned_to="alice",
+        assigned_name="Alice",
+        method="profile_id",
+    )
+    second = mgr.append_logcat(
+        timestamp=t0 + 8,
+        weight=55.2,
+        assigned_to="bob",
+        assigned_name="Bob",
+        method="profile_id",
+    )
+
+    assert first.log_id != second.log_id
+    assert len(mgr.logcat) == 2
+    assert [e.assigned_name for e in mgr.logcat] == ["Alice", "Bob"]
+    assert mgr.logcat[0].weight == 70.5
+    assert mgr.logcat[1].weight == 55.2
+
+
+def test_logcat_keeps_two_guests_apart_within_the_dedup_window():
+    """`guest` is a shared bucket: two guests are two people, not one duplicate."""
+    mgr = MemberHistoryManager()
+    t0 = 1796650000
+    mgr.append_logcat(
+        timestamp=t0,
+        weight=70.5,
+        assigned_to="guest",
+        assigned_name="Guest",
+        method="guest_unmatched",
+    )
+    mgr.append_logcat(
+        timestamp=t0 + 8,
+        weight=55.2,
+        assigned_to="guest",
+        assigned_name="Guest",
+        method="guest_unmatched",
+    )
+
+    assert len(mgr.logcat) == 2
+    assert [e.weight for e in mgr.logcat] == [70.5, 55.2]
+
+
+def test_logcat_merges_duplicate_paths_for_one_weigh_in():
+    """Passive / GATT / offline copies of one weigh-in collapse into one entry."""
+    mgr = MemberHistoryManager()
+    t0 = 1796650000
+    mgr.append_logcat(
+        timestamp=t0,
+        weight=70.5,
+        assigned_to="alice",
+        assigned_name="Alice",
+        method="biometric_2d",
+    )
+    merged = mgr.append_logcat(
+        timestamp=t0,
+        weight=70.54,  # GATT reports 0.01 kg resolution
+        assigned_to="alice",
+        assigned_name="Alice",
+        method="profile_id",
+        body_fat=22.4,
+        source="scale",
+    )
+
+    assert len(mgr.logcat) == 1
+    assert merged.log_id == 1
+    assert merged.weight == 70.54
+    assert merged.body_fat == 22.4
+    assert merged.source == "scale"
+    assert merged.method == "profile_id"
+
+
+def test_logcat_merges_a_repeat_weigh_in_by_the_same_person():
+    mgr = MemberHistoryManager()
+    t0 = 1796650000
+    mgr.append_logcat(
+        timestamp=t0,
+        weight=70.5,
+        assigned_to="alice",
+        assigned_name="Alice",
+        method="profile_id",
+    )
+    mgr.append_logcat(
+        timestamp=t0 + 12,
+        weight=70.4,
+        assigned_to="alice",
+        assigned_name="Alice",
+        method="profile_id",
+    )
+
+    assert len(mgr.logcat) == 1
+    assert mgr.logcat[0].weight == 70.4
 
 
 def test_query_history_and_merge_overwrite():

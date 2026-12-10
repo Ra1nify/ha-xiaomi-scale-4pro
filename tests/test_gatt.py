@@ -1,46 +1,15 @@
 """Unit tests for V2 active BLE GATT protocol layer."""
 
-import importlib.util
-import pathlib
 import struct
-import sys
-import types
 
-PKG_DIR = (
-    pathlib.Path(__file__).resolve().parents[1]
-    / "custom_components"
-    / "xiaomi_scale_4pro"
-)
-GATT_DIR = PKG_DIR / "gatt"
+from conftest import load_module
 
-if "xiaomi_scale_4pro" not in sys.modules:
-    pkg = types.ModuleType("xiaomi_scale_4pro")
-    pkg.__path__ = [str(PKG_DIR)]
-    sys.modules["xiaomi_scale_4pro"] = pkg
-
-if "xiaomi_scale_4pro.gatt" not in sys.modules:
-    gpkg = types.ModuleType("xiaomi_scale_4pro.gatt")
-    gpkg.__path__ = [str(GATT_DIR)]
-    sys.modules["xiaomi_scale_4pro.gatt"] = gpkg
-
-
-def _load_gatt(name: str):
-    full = f"xiaomi_scale_4pro.gatt.{name}"
-    if full in sys.modules:
-        return sys.modules[full]
-    spec = importlib.util.spec_from_file_location(full, GATT_DIR / f"{name}.py")
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[full] = mod
-    spec.loader.exec_module(mod)
-    return mod
-
-
-protocol = _load_gatt("protocol")
-crypto = _load_gatt("crypto")
-auth = _load_gatt("auth")
-miot = _load_gatt("miot")
-offline = _load_gatt("offline")
-session = _load_gatt("session")
+protocol = load_module("gatt.protocol")
+crypto = load_module("gatt.crypto")
+auth = load_module("gatt.auth")
+miot = load_module("gatt.miot")
+offline = load_module("gatt.offline")
+session = load_module("gatt.session")
 
 
 def test_crypto_roundtrip_and_hmac():

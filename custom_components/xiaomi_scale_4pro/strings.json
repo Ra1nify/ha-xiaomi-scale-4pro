@@ -145,7 +145,7 @@
       },
       "cloud_qr": {
         "title": "QR Authorization",
-        "description": "![QR]({qr_url})\n\n{login_url}"
+        "description": "![QR]({qr_url})\n\n{login_url}\n\nScan the QR code with the Mi Home app, then submit this form."
       },
       "cloud_disable": {
         "title": "Cloud Sync Disabled"
@@ -158,6 +158,7 @@
       "invalid_bindkey": "Bindkey must be 32 hex chars.",
       "invalid_ble_token": "BLE Token must be empty or 24 hex chars.",
       "cloud_auth_failed": "Cloud login failed.",
+      "cloud_qr_expired": "QR code expired; a new one has been generated.",
       "cloud_slot_limit": "Slot limit exceeded (HAOS 16 / Mi Home 6).",
       "cloud_slot_stale": "Bound cloud slot missing. Re-fetch and re-bind.",
       "cloud_bind_conflict": "Duplicate Mi Home binding.",

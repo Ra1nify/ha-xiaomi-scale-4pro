@@ -145,7 +145,7 @@
       },
       "cloud_qr": {
         "title": "扫码授权",
-        "description": "![QR]({qr_url})\n\n{login_url}"
+        "description": "![QR]({qr_url})\n\n{login_url}\n\n用米家 App 扫描二维码，然后提交此表单。"
       },
       "cloud_disable": {
         "title": "已停用云端同步"
@@ -158,6 +158,7 @@
       "invalid_bindkey": "Bindkey 须为 32 位十六进制。",
       "invalid_ble_token": "BLE Token 须为空或 24 位十六进制。",
       "cloud_auth_failed": "云端登录失败。",
+      "cloud_qr_expired": "二维码已过期，已重新生成新的二维码。",
       "cloud_slot_limit": "超出槽位上限（HAOS 16 / 米家 6）。",
       "cloud_slot_stale": "已绑定的云端槽位不存在。请重新抓取并绑定。",
       "cloud_bind_conflict": "存在重复的米家绑定。",

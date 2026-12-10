@@ -1,34 +1,9 @@
 """Unit tests for 3-tier hybrid person identification engine."""
 
-import importlib.util
-import pathlib
-import sys
-import types
+from conftest import load_module
 
-PKG_DIR = (
-    pathlib.Path(__file__).resolve().parents[1]
-    / "custom_components"
-    / "xiaomi_scale_4pro"
-)
-if "xiaomi_scale_4pro" not in sys.modules:
-    pkg = types.ModuleType("xiaomi_scale_4pro")
-    pkg.__path__ = [str(PKG_DIR)]
-    sys.modules["xiaomi_scale_4pro"] = pkg
-
-
-def _load(name: str):
-    full = f"xiaomi_scale_4pro.{name}"
-    if full in sys.modules:
-        return sys.modules[full]
-    spec = importlib.util.spec_from_file_location(full, PKG_DIR / f"{name}.py")
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[full] = mod
-    spec.loader.exec_module(mod)
-    return mod
-
-
-const = _load("const")
-ident = _load("identifier")
+const = load_module("const")
+ident = load_module("identifier")
 MemberProfile = ident.MemberProfile
 identify_weigh_in = ident.identify_weigh_in
 

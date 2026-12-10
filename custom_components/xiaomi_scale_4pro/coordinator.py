@@ -76,24 +76,33 @@ from .const import (
     EVENT_WEIGH_IN,
     FE95_SERVICE_UUID,
     MEASURE_STATUS_MAP,
-    OFFLINE_CLEANUP_BATCH,
-    OFFLINE_CLEANUP_THRESHOLD,
     SUBENTRY_TYPE_MEMBER,
     UNIT_TO_CODE,
     WORK_MODE_TO_CODE,
 )
 from .gatt.auth import AuthError, BadTokenError
-from .gatt.offline import StoredRecord
+from .gatt.offline import StoredRecord, select_offline_cleanup_idxs
 from .gatt.session import Scale4ProSession
 from .history import MemberHistoryManager, TrendMetrics, WeighInSnapshot
 from .identifier import IdentificationResult, MemberProfile, identify_weigh_in
 from .parser import Scale4ProParser
+from .weigh_in import (
+    MEASURE_STATUS_SMALL_OBJECT,
+    WeighInEventDeduper,
+    advance_measure_stage,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
 GATT_COOLDOWN_SECONDS = 15.0
 GATT_FAILURE_BACKOFF_SECONDS = 60.0
 GATT_IDLE_TIMEOUT_SECONDS = 15.0
+# Passive fallback: if the trailing 250 kHz packet never arrives, still record the
+# weigh-in after this much quiet time so a lost advertisement cannot swallow it.
+PASSIVE_SETTLE_TIMEOUT_SECONDS = 6.0
+# One physical weigh-in can arrive via passive BLE, GATT and offline replay; only
+# the first route within this window may fire the Home Assistant event.
+WEIGH_IN_EVENT_DEDUP_SECONDS = 20.0
 STORAGE_VERSION = 1
 
 
@@ -187,27 +196,6 @@ def _build_member_summary(
     trend_summary = _build_trend_summary(trends)
     summary_text = f"{name} 于 {time_str} 称重 {weight_kg:.2f} kg{delta_txt}{fat_txt}（{trend_summary}）"
     return time_str, trend_summary, summary_text
-
-
-def select_offline_cleanup_idxs(
-    records: list[StoredRecord],
-    threshold: int = OFFLINE_CLEANUP_THRESHOLD,
-    batch_size: int = OFFLINE_CLEANUP_BATCH,
-) -> list[int]:
-    """When offline records reach >=160, delete 8 oldest Guest first, else oldest registered."""
-    if len(records) < threshold:
-        return []
-    guests = sorted(
-        (r for r in records if not r.profile_id),
-        key=lambda r: (r.timestamp, r.index),
-    )
-    if guests:
-        return [r.index for r in guests[:batch_size]]
-    registered = sorted(
-        (r for r in records if r.profile_id),
-        key=lambda r: (r.timestamp, r.index),
-    )
-    return [r.index for r in registered[:batch_size]]
 
 
 def build_members_from_config(cfg: dict[str, Any]) -> list[MemberProfile]:
@@ -332,6 +320,11 @@ class Scale4ProCoordinator:
         self._device_info_fetched: bool = False
         self._cached_cloud_members: list[CloudMember] = []
         self._stopped = False
+        self._weigh_in_deduper = WeighInEventDeduper(WEIGH_IN_EVENT_DEDUP_SECONDS)
+        self._passive_settle_task: asyncio.Task[None] | None = None
+        self._passive_settle_deadline: float = 0.0
+        self._defer_reload = False
+        self._reload_pending = False
 
     async def async_load_history(self) -> None:
         """Load persisted member histories, logcat, and device settings from HA storage."""
@@ -503,12 +496,33 @@ class Scale4ProCoordinator:
         selected_keys: list[str],
         overwrite_keys: list[str] | None = None,
     ) -> dict[str, Any]:
+        """Run a cloud sync without letting the resulting reload kill it mid-flight.
+
+        Adding member subentries and persisting new bindings both notify the
+        config entry update listener, which reloads the entry and would tear down
+        the coordinator while records are still being pushed.  The reload is
+        therefore deferred until the sync has fully finished.
+        """
+        self._defer_reload = True
+        try:
+            return await self._async_cloud_sync_pairs(
+                direction, selected_keys, overwrite_keys
+            )
+        finally:
+            self._defer_reload = False
+            self._flush_deferred_reload()
+
+    async def _async_cloud_sync_pairs(
+        self,
+        direction: str,
+        selected_keys: list[str],
+        overwrite_keys: list[str] | None = None,
+    ) -> dict[str, Any]:
         """Validate live cloud slots & quotas, then sync selected pairs."""
         client = await self._get_cloud_client()
         mi_users = await client.get_user_list()
         self._cached_cloud_members = mi_users
         mi_by_id = {u.account_id: u for u in mi_users}
-        ha_by_id = {m.member_id: m for m in self.members}
 
         bindings = self.get_cloud_bindings()
         all_pairs = build_sync_pairs(self.members, mi_users, bindings)
@@ -597,10 +611,14 @@ class Scale4ProCoordinator:
                     target_id, snaps, overwrite=overwrite
                 )
                 pulled_records += added
-                if target_id in self.member_states:
-                    self.member_states[target_id] = replace(
-                        self.member_states[target_id], trends=trends
-                    )
+                self.member_states[target_id] = replace(
+                    self.member_states.get(target_id, MemberState()), trends=trends
+                )
+
+        # Subentries created above only exist on the config entry; refresh the
+        # in-memory profiles so this same run can also push them to Mi Home.
+        self._reload_member_profiles()
+        ha_by_id = {m.member_id: m for m in self.members}
 
         if direction in ("ha_to_mi", "both"):
             for pair in selected_pairs:
@@ -824,12 +842,41 @@ class Scale4ProCoordinator:
     def async_stop(self) -> None:
         """Stop BLE callbacks and cancel any active GATT session."""
         self._stopped = True
+        self._weigh_in_deduper.reset()
+        self._cancel_passive_settle()
         if self._cancel_ble is not None:
             self._cancel_ble()
             self._cancel_ble = None
         if self._gatt_task is not None and not self._gatt_task.done():
             self._gatt_task.cancel()
             self._gatt_task = None
+
+    @property
+    def defer_reload(self) -> bool:
+        """Whether a config entry reload must wait for the current operation."""
+        return self._defer_reload
+
+    @callback
+    def mark_reload_pending(self) -> None:
+        """Remember that a reload was requested while it was deferred."""
+        self._reload_pending = True
+
+    @callback
+    def _flush_deferred_reload(self) -> None:
+        """Reload once the long-running operation that blocked it has finished."""
+        if not self._reload_pending:
+            return
+        self._reload_pending = False
+        _LOGGER.debug("Applying deferred config entry reload for %s", self.mac)
+        self.hass.config_entries.async_schedule_reload(self.entry.entry_id)
+
+    @callback
+    def _reload_member_profiles(self) -> None:
+        """Re-read member subentries after they were added/updated at runtime."""
+        self.members = build_members_from_entry(self.entry)
+        self._members_by_id = {m.member_id: m for m in self.members}
+        for member in self.members:
+            self.member_states.setdefault(member.member_id, MemberState())
 
     @callback
     def async_add_listener(self, listener: Callable[[], None]) -> Callable[[], None]:
@@ -996,6 +1043,18 @@ class Scale4ProCoordinator:
         emit_event: bool = True,
     ) -> IdentificationResult:
         """Identify who weighed in, update state + history + trends, and fire HA event."""
+        if emit_event and not self._weigh_in_deduper.should_emit_event(
+            time.monotonic(), timestamp, weight_kg
+        ):
+            # Same weigh-in already announced by another path (passive BLE,
+            # GATT or offline replay): keep merging state/history, stay quiet.
+            _LOGGER.debug(
+                "Weigh-in %.2f kg at %s already reported; updating state only",
+                weight_kg,
+                timestamp,
+            )
+            emit_event = False
+
         result = identify_weigh_in(
             weight_kg=weight_kg,
             members=self.members,
@@ -1082,7 +1141,7 @@ class Scale4ProCoordinator:
             return result
 
         member = result.member
-        prev_state = self.member_states[member.member_id]
+        prev_state = self.member_states.get(member.member_id, MemberState())
         eff_imp_low = (
             impedance_low if impedance_low is not None else prev_state.impedance_low
         )
@@ -1233,18 +1292,20 @@ class Scale4ProCoordinator:
                     rssi=measurement.rssi,
                     stabilized=measurement.stabilized,
                 )
-                if measurement.weight is not None and measurement.stabilized:
-                    self._route_measurement(
-                        weight_kg=measurement.weight,
-                        timestamp=measurement.timestamp or int(time.time()),
-                        profile_id=measurement.profile_id,
-                        heart_rate=measurement.heart_rate,
-                        impedance_low=measurement.impedance_low,
-                        impedance_high=measurement.impedance_high,
-                        emit_event=True,
-                    )
-                else:
-                    self._notify_listeners()
+                if measurement.weight is not None:
+                    if measurement.stabilized:
+                        self._cancel_passive_settle()
+                        self._route_passive_measurement(
+                            weight_kg=measurement.weight,
+                            timestamp=measurement.timestamp,
+                            profile_id=measurement.profile_id,
+                            heart_rate=measurement.heart_rate,
+                            impedance_low=measurement.impedance_low,
+                            impedance_high=measurement.impedance_high,
+                        )
+                    else:
+                        self._schedule_passive_settle()
+                self._notify_listeners()
             elif service_info.rssi is not None:
                 self._notify_listeners()
         elif service_info.rssi is not None:
@@ -1252,6 +1313,77 @@ class Scale4ProCoordinator:
 
         if self._enable_gatt and not self._stopped:
             self._maybe_start_gatt_session(service_info.device)
+
+    @callback
+    def _route_passive_measurement(
+        self,
+        *,
+        weight_kg: float | None,
+        timestamp: int | None,
+        profile_id: int | None,
+        heart_rate: int | None,
+        impedance_low: float | None,
+        impedance_high: float | None,
+    ) -> None:
+        """Route a passive-BLE weigh-in (event de-duplication happens centrally)."""
+        if weight_kg is None:
+            return
+        self._route_measurement(
+            weight_kg=weight_kg,
+            timestamp=timestamp or int(time.time()),
+            profile_id=profile_id,
+            heart_rate=heart_rate,
+            impedance_low=impedance_low,
+            impedance_high=impedance_high,
+            emit_event=True,
+        )
+
+    @callback
+    def _schedule_passive_settle(self) -> None:
+        """Arm or renew the fallback timer for a missing trailing 250 kHz packet."""
+        self._passive_settle_deadline = (
+            time.monotonic() + PASSIVE_SETTLE_TIMEOUT_SECONDS
+        )
+        if self._passive_settle_task is None or self._passive_settle_task.done():
+            self._passive_settle_task = self.hass.async_create_task(
+                self._async_passive_settle_watch(),
+                name=f"xiaomi_scale_4pro_passive_settle_{self.mac}",
+            )
+
+    @callback
+    def _cancel_passive_settle(self) -> None:
+        if self._passive_settle_task is not None and not self._passive_settle_task.done():
+            self._passive_settle_task.cancel()
+        self._passive_settle_task = None
+
+    async def _async_passive_settle_watch(self) -> None:
+        """Record the weigh-in with 50 kHz only when the 250 kHz packet never came."""
+        loop = asyncio.get_running_loop()
+        while not self._stopped:
+            remaining = self._passive_settle_deadline - loop.time()
+            if remaining > 0:
+                await asyncio.sleep(remaining)
+                continue
+            state = self._parser.state
+            if state.weight is None:
+                return
+            _LOGGER.info(
+                "Passive weigh-in %.2f kg got no 250 kHz packet within %.0fs; "
+                "routing with 50 kHz impedance only",
+                state.weight,
+                PASSIVE_SETTLE_TIMEOUT_SECONDS,
+            )
+            self.device_state = replace(self.device_state, stabilized=True)
+            self._route_passive_measurement(
+                weight_kg=state.weight,
+                timestamp=state.timestamp,
+                profile_id=state.profile_id,
+                heart_rate=state.heart_rate,
+                impedance_low=state.impedance_low,
+                impedance_high=state.impedance_high,
+            )
+            self._notify_listeners()
+            return
 
     @callback
     def _maybe_start_gatt_session(self, ble_device: Any) -> None:
@@ -1392,7 +1524,12 @@ class Scale4ProCoordinator:
         except BadTokenError as err:
             _LOGGER.error("GATT login failed for %s: %s", self.mac, err)
             self._gatt_paused_until = time.monotonic() + GATT_FAILURE_BACKOFF_SECONDS
-        except (AuthError, TimeoutError, asyncio.CancelledError) as err:
+        except asyncio.CancelledError:
+            # Cancellation is expected on reload/unload: clean up in `finally`
+            # but never swallow it, or the surrounding task stays "alive".
+            _LOGGER.debug("GATT session cancelled for %s", self.mac)
+            raise
+        except (AuthError, TimeoutError) as err:
             _LOGGER.debug("GATT session ended for %s: %s", self.mac, err)
         except Exception as err:  # noqa: BLE001
             _LOGGER.debug("GATT connection error for %s: %s", self.mac, err)
@@ -1413,31 +1550,21 @@ class Scale4ProCoordinator:
             status_str = (
                 MEASURE_STATUS_MAP.get(status_code, str(status_code))
                 if status_code is not None
-                else None
+                else self.device_state.measure_status
             )
-            # Enforce strict monotonic weigh-in progression:
-            # idle/completed -> stage1_weight (0) -> stage2_body_fat (1) -> stage3_heart_rate (2)
+            # Monotonic stage progression: idle -> stage1_weight (0) ->
+            # stage2_body_fat (1) -> stage3_heart_rate (2) -> completed.  An
+            # out-of-order frame keeps the current stage but still updates the
+            # live weight, otherwise a late GATT attach would freeze the sensor.
             cur_stage = self.device_state.measure_stage
-            next_stage = cur_stage
-            if status_code == 0:
-                next_stage = "stage1_weight"
-            elif status_code == 1:
-                if cur_stage in ("stage1_weight", "stage2_body_fat"):
-                    next_stage = "stage2_body_fat"
-                else:
-                    # Ignore out-of-order stage2 without preceding stage1
-                    return
-            elif status_code == 2:
-                if cur_stage in ("stage2_body_fat", "stage3_heart_rate"):
-                    next_stage = "stage3_heart_rate"
-                else:
-                    # Ignore out-of-order stage3 without preceding stage2
-                    return
-            elif status_code in (3, 4):
-                next_stage = "idle"
-            elif status_code == 5:
-                next_stage = "completed"
-
+            next_stage = advance_measure_stage(cur_stage, status_code)
+            if status_code is not None and next_stage == cur_stage:
+                _LOGGER.debug(
+                    "MeasureStatus %s arrived out of order in stage %s; "
+                    "live weight updated, stage unchanged",
+                    status_code,
+                    cur_stage,
+                )
             self.device_state = replace(
                 self.device_state,
                 live_weight=(
@@ -1448,11 +1575,11 @@ class Scale4ProCoordinator:
                 measure_status=status_str,
                 measure_stage=next_stage,
             )
-            if status_code == 5 and event.weight_kg is not None:
+            if status_code == MEASURE_STATUS_SMALL_OBJECT and event.weight_kg is not None:
                 self._route_measurement(
                     weight_kg=event.weight_kg,
                     timestamp=int(time.time()),
-                    measure_status=5,
+                    measure_status=MEASURE_STATUS_SMALL_OBJECT,
                     emit_event=True,
                 )
             else:

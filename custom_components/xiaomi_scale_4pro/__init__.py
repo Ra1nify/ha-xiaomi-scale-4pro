@@ -238,6 +238,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Reload config entry when options or members are updated."""
+    coordinator: Scale4ProCoordinator | None = hass.data.get(DOMAIN, {}).get(
+        entry.entry_id
+    )
+    if coordinator is not None and coordinator.defer_reload:
+        # A long-running operation (e.g. cloud sync) owns the entry right now;
+        # it reloads once it is done instead of being torn down halfway.
+        coordinator.mark_reload_pending()
+        return
     await hass.config_entries.async_reload(entry.entry_id)
 
 

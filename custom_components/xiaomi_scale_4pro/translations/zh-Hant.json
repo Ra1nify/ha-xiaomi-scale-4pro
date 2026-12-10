@@ -145,7 +145,7 @@
       },
       "cloud_qr": {
         "title": "掃碼授權",
-        "description": "![QR]({qr_url})\n\n{login_url}"
+        "description": "![QR]({qr_url})\n\n{login_url}\n\n用米家 App 掃描 QR Code，然後提交此表單。"
       },
       "cloud_disable": {
         "title": "已停用雲端同步"
@@ -158,6 +158,7 @@
       "invalid_bindkey": "Bindkey 須為 32 位十六進位。",
       "invalid_ble_token": "BLE Token 須為空或 24 位十六進位。",
       "cloud_auth_failed": "雲端登入失敗。",
+      "cloud_qr_expired": "QR Code 已過期，已重新產生新的 QR Code。",
       "cloud_slot_limit": "超出槽位上限（HAOS 16 / 米家 6）。",
       "cloud_slot_stale": "已綁定的雲端槽位不存在。請重新擷取並綁定。",
       "cloud_bind_conflict": "存在重複的米家綁定。",

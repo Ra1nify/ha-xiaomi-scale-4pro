@@ -82,6 +82,11 @@ BLE_TOKEN_RE = re.compile(r"^[0-9A-Fa-f]{24}$")
 
 MANUAL_MAC_OPTION = "__manual__"
 
+# Xiaomi QR login: every lp long-poll may block for up to this long, and a single
+# QR code stays usable for the whole polling budget (~3 minutes).
+QR_POLL_ATTEMPTS = 6
+QR_POLL_TIMEOUT = 30.0
+
 
 def _normalize_mac(mac: str) -> str:
     return mac.strip().upper().replace("-", ":")
@@ -388,18 +393,48 @@ class Scale4ProOptionsFlow(OptionsFlow):
         self._qr_login_url: str | None = None
         self._qr_creds: CloudCredentials | None = None
         self._qr_poll_task: asyncio.Task[CloudCredentials | None] | None = None
+        self._qr_expired_notice: bool = False
         self._cloud_region: str = "cn"
 
     async def _poll_qr_background(
         self, session: Any, lp_url: str
     ) -> CloudCredentials | None:
         """Keep the Xiaomi lp long-poll active from second 0 to avoid 70036 errors."""
-        for _ in range(4):  # up to ~120s (4 x 30s long-poll)
-            creds = await poll_qr_login(session, lp_url, timeout=30.0)
+        for _ in range(QR_POLL_ATTEMPTS):
+            try:
+                creds = await poll_qr_login(session, lp_url, timeout=QR_POLL_TIMEOUT)
+            except CloudAuthError:
+                return None
             if creds is not None:
                 self._qr_creds = creds
                 return creds
         return None
+
+    async def _async_start_qr_session(self) -> None:
+        """Generate a fresh QR code and start long-polling it in the background."""
+        session = async_get_clientsession(self.hass)
+        qr_info = await start_qr_login(session)
+        self._qr_creds = None
+        self._qr_expired_notice = False
+        self._qr_image_url = str(qr_info.get("qr") or "")
+        self._qr_login_url = str(qr_info.get("login_url") or "")
+        self._qr_lp_url = str(qr_info.get("lp") or "")
+        self._qr_poll_task = self.hass.async_create_task(
+            self._poll_qr_background(session, self._qr_lp_url)
+        )
+
+    @callback
+    def _async_show_qr_form(self, errors: dict[str, str]) -> FlowResult:
+        """Render the QR code + login link (a progress step cannot show an image)."""
+        return self.async_show_form(
+            step_id="cloud_qr",
+            data_schema=vol.Schema({}),
+            errors=errors,
+            description_placeholders={
+                "qr_url": self._qr_image_url or "",
+                "login_url": self._qr_login_url or "",
+            },
+        )
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -468,22 +503,14 @@ class Scale4ProOptionsFlow(OptionsFlow):
         """Step 1: choose Xiaomi Cloud region before generating QR login."""
         errors: dict[str, str] = {}
         current = {**self.config_entry.data, **self.config_entry.options}
-        session = async_get_clientsession(self.hass)
 
         if user_input is not None:
             self._cloud_region = user_input.get(CONF_CLOUD_REGION, "cn")
-            self._qr_creds = None
             try:
-                qr_info = await start_qr_login(session)
+                await self._async_start_qr_session()
             except CloudAuthError:
                 errors["base"] = "cloud_auth_failed"
             else:
-                self._qr_lp_url = qr_info["lp"]
-                self._qr_image_url = qr_info["qr"]
-                self._qr_login_url = qr_info["login_url"]
-                self._qr_poll_task = self.hass.async_create_task(
-                    self._poll_qr_background(session, self._qr_lp_url)
-                )
                 return await self.async_step_cloud_qr()
 
         schema = vol.Schema(
@@ -501,18 +528,45 @@ class Scale4ProOptionsFlow(OptionsFlow):
     async def async_step_cloud_qr(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
-        """Step 2: show QR + auto-advance when phone login is confirmed."""
-        if self._qr_poll_task is not None and not self._qr_poll_task.done():
+        """Step 2: display the QR code + login link and wait for the phone scan.
+
+        A progress step renders only a spinner, so the QR has to be shown on a
+        regular form.  Submitting the form (after scanning) switches to
+        ``cloud_qr_wait``, which spins until the long-poll confirms the login.
+        """
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            if self._qr_creds is not None:
+                return await self.async_step_cloud_finish()
+            return await self.async_step_cloud_qr_wait()
+        if self._qr_expired_notice:
+            self._qr_expired_notice = False
+            errors["base"] = "cloud_qr_expired"
+        return self._async_show_qr_form(errors)
+
+    async def async_step_cloud_qr_wait(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        """Step 3: spinner while the phone confirmation is in flight."""
+        if self._qr_creds is not None:
+            return self.async_show_progress_done(next_step_id="cloud_finish")
+
+        task = self._qr_poll_task
+        if task is not None and not task.done():
             return self.async_show_progress(
-                step_id="cloud_qr",
+                step_id="cloud_qr_wait",
                 progress_action="wait_qr",
-                progress_task=self._qr_poll_task,
-                description_placeholders={
-                    "qr_url": self._qr_image_url or "",
-                    "login_url": self._qr_login_url or "",
-                },
+                progress_task=task,
             )
-        return self.async_show_progress_done(next_step_id="cloud_finish")
+
+        # The polling budget ran out without a confirmation: hand out a fresh QR
+        # instead of aborting the flow.
+        try:
+            await self._async_start_qr_session()
+        except CloudAuthError:
+            return self.async_abort(reason="cloud_qr_timeout")
+        self._qr_expired_notice = True
+        return self.async_show_progress_done(next_step_id="cloud_qr")
 
     async def async_step_cloud_finish(
         self, user_input: dict[str, Any] | None = None

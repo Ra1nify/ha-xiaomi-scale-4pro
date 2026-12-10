@@ -1,36 +1,13 @@
 """Unit tests for MiBeacon V5 AES-CCM parser (MJTZC05YM)."""
 
-import importlib.util
-import pathlib
 import struct
-import sys
-import types
 
 from cryptography.hazmat.primitives.ciphers.aead import AESCCM
 
-# Load const and parser without triggering Home Assistant imports in __init__.py
-PKG_DIR = (
-    pathlib.Path(__file__).resolve().parents[1]
-    / "custom_components"
-    / "xiaomi_scale_4pro"
-)
-pkg = types.ModuleType("xiaomi_scale_4pro")
-pkg.__path__ = [str(PKG_DIR)]
-sys.modules["xiaomi_scale_4pro"] = pkg
+from conftest import load_module
 
-
-def _load(name: str):
-    spec = importlib.util.spec_from_file_location(
-        f"xiaomi_scale_4pro.{name}", PKG_DIR / f"{name}.py"
-    )
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[f"xiaomi_scale_4pro.{name}"] = mod
-    spec.loader.exec_module(mod)
-    return mod
-
-
-const = _load("const")
-parser_mod = _load("parser")
+const = load_module("const")
+parser_mod = load_module("parser")
 Scale4ProParser = parser_mod.Scale4ProParser
 is_scale_4pro_packet = parser_mod.is_scale_4pro_packet
 

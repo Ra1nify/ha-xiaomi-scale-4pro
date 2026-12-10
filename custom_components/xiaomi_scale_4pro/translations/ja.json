@@ -145,7 +145,7 @@
       },
       "cloud_qr": {
         "title": "QR 認証",
-        "description": "![QR]({qr_url})\n\n{login_url}"
+        "description": "![QR]({qr_url})\n\n{login_url}\n\nMi Home アプリで QR コードをスキャンしてから、このフォームを送信してください。"
       },
       "cloud_disable": {
         "title": "クラウド同期を無効化しました"
@@ -158,6 +158,7 @@
       "invalid_bindkey": "Bindkey は32桁の16進数です。",
       "invalid_ble_token": "BLE Token は空または24桁の16進数です。",
       "cloud_auth_failed": "ログイン失敗。",
+      "cloud_qr_expired": "QR コードの有効期限が切れたため、新しい QR コードを生成しました。",
       "cloud_slot_limit": "枠上限超過 (HAOS 16 / Mi Home 6)。",
       "cloud_slot_stale": "紐付け先のクラウド枠が存在しません。再取得してください。",
       "cloud_bind_conflict": "重複した紐付けです。",

@@ -29,5 +29,5 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
-      - run: pip install pytest cryptography bleak aiohttp
+      - run: pip install pytest cryptography bleak aiohttp voluptuous
       - run: pytest tests/ -q

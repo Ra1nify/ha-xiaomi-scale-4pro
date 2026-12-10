@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from ..const import OFFLINE_CLEANUP_BATCH, OFFLINE_CLEANUP_THRESHOLD
 from .miot import TYPE_UINT8, build_action
 
 SIID_OFFLINE = 9
@@ -136,3 +137,28 @@ def parse_records(text: str) -> list[StoredRecord]:
         for part in text.split("_")
         if part.strip() and (r := parse_record(part)) is not None
     ]
+
+
+def select_offline_cleanup_idxs(
+    records: list[StoredRecord],
+    threshold: int = OFFLINE_CLEANUP_THRESHOLD,
+    batch_size: int = OFFLINE_CLEANUP_BATCH,
+) -> list[int]:
+    """Pick record indices to prune once the scale hits its 160-record limit.
+
+    Guests are pruned first (oldest 8), then registered profiles, so household
+    history survives as long as possible.
+    """
+    if len(records) < threshold:
+        return []
+    guests = sorted(
+        (r for r in records if not r.profile_id),
+        key=lambda r: (r.timestamp, r.index),
+    )
+    if guests:
+        return [r.index for r in guests[:batch_size]]
+    registered = sorted(
+        (r for r in records if r.profile_id),
+        key=lambda r: (r.timestamp, r.index),
+    )
+    return [r.index for r in registered[:batch_size]]
