@@ -188,3 +188,107 @@ def test_query_history_and_merge_overwrite():
     assert added2 == 1
     assert trends2.total_records == 1
     assert mgr.query_history("m1")[0]["weight"] == 78.2
+
+
+def test_dynamic_baselines_use_median_of_recent_records():
+    mgr = MemberHistoryManager()
+    t0 = 1796000000
+    day = 86400
+    weights = [70.0, 71.0, 69.0, 72.0, 70.0, 200.0]  # last value is an outlier
+    imp_lows = [500.0, 510.0, None, 520.0, 505.0, 999.0]
+    for i, (weight, imp) in enumerate(zip(weights, imp_lows)):
+        mgr.record(
+            "m1",
+            WeighInSnapshot(t0 + i * day, weight, impedance_low=imp),
+        )
+    baseline = mgr.get_dynamic_baselines()["m1"]
+    # Window = last 5: weights [71, 69, 72, 70, 200] -> median 71;
+    # imp_low [510, 520, 505, 999] -> median 515; no high-freq data -> None.
+    assert baseline == (71.0, 515.0, None)
+
+
+def test_delete_and_clear_management():
+    mgr = MemberHistoryManager()
+    t0 = 1796000000
+    mgr.record("alice", WeighInSnapshot(t0, 63.0, impedance_low=575.0))
+    mgr.record("alice", WeighInSnapshot(t0 + 86400, 62.8, impedance_low=578.0))
+    mgr.append_logcat(
+        timestamp=t0, weight=63.0, assigned_to="alice", assigned_name="Alice",
+        method="profile_id",
+    )
+    mgr.append_logcat(
+        timestamp=t0 + 90000, weight=80.0, assigned_to="guest",
+        assigned_name="Guest", method="guest_unmatched",
+    )
+    assert len(mgr.logcat) == 2
+
+    removed = mgr.remove_log_entry(1)
+    assert removed is not None and removed.log_id == 1
+    assert mgr.remove_log_entry(999) is None
+    assert len(mgr.logcat) == 1
+
+    removed_snaps = mgr.clear_member("alice")
+    assert removed_snaps == 2
+    assert mgr.get_snapshots("alice") == []
+    assert mgr.get_trends("alice").total_records == 0
+
+    assert mgr.clear_guest_log() == 1
+    assert mgr.logcat == []
+
+
+def test_query_logcat_filters_and_pagination():
+    mgr = MemberHistoryManager()
+    t0 = 1796000000
+    for i in range(5):
+        mgr.append_logcat(
+            timestamp=t0 + i * 1000,
+            weight=60.0 + i,
+            assigned_to="alice" if i % 2 == 0 else "guest",
+            assigned_name="Alice" if i % 2 == 0 else "Guest",
+            method="profile_id" if i % 2 == 0 else "guest_unmatched",
+            ambiguous=(i == 3),
+        )
+    page, total = mgr.query_logcat(limit=2, offset=0)
+    assert total == 5
+    assert [e.log_id for e in page] == [5, 4]  # newest first
+    page2, _ = mgr.query_logcat(limit=2, offset=4)
+    assert [e.log_id for e in page2] == [1]
+
+    guests, guest_total = mgr.query_logcat(member_id="guest")
+    assert guest_total == 2
+    assert all(e.assigned_to == "guest" for e in guests)
+
+    ambiguous, amb_total = mgr.query_logcat(ambiguous_only=True)
+    assert amb_total == 1 and ambiguous[0].log_id == 4
+
+    ranged, _ = mgr.query_logcat(start_time=t0 + 1000, end_time=t0 + 3000)
+    assert [e.log_id for e in ranged] == [4, 3, 2]
+
+
+def test_snapshot_body_roundtrip_and_merge_preference():
+    mgr = MemberHistoryManager()
+    t0 = 1796000000
+    body = {"body_fat": 22.4, "water": 55.1}
+    mgr.record("m1", WeighInSnapshot(t0, 70.5, body_fat=20.0))
+    mgr.record("m1", WeighInSnapshot(t0 + 5, 70.6, body_fat=22.4, body=body))
+    snaps = mgr.get_snapshots("m1")
+    assert len(snaps) == 1
+    assert snaps[0].body == body
+    assert snaps[0].body_fat == 22.4
+
+    restored = MemberHistoryManager(initial_data=mgr.to_dict())
+    assert restored.get_snapshots("m1")[0].body == body
+    assert mgr.query_history("m1")[0]["body"] == body
+
+
+def test_reassign_entries_for_merge():
+    mgr = MemberHistoryManager()
+    t0 = 1796000000
+    mgr.append_logcat(timestamp=t0, weight=70.0, assigned_to="a", assigned_name="A", method="profile_id")
+    mgr.append_logcat(timestamp=t0 + 10, weight=71.0, assigned_to="b", assigned_name="B", method="biometric_2d", ambiguous=True)
+    mgr.append_logcat(timestamp=t0 + 20, weight=72.0, assigned_to="guest", assigned_name="Guest", method="guest_unmatched")
+    changed = mgr.reassign_entries({"a", "b"}, "new1", "New")
+    assert changed == 2
+    assert [e.assigned_to for e in mgr.logcat] == ["new1", "new1", "guest"]
+    assert mgr.logcat[1].method == "merged"
+    assert mgr.logcat[1].ambiguous is False

@@ -11,6 +11,7 @@ import asyncio
 from types import SimpleNamespace
 import sys
 import types
+import uuid
 
 
 def _module(name: str, **attrs) -> types.ModuleType:
@@ -57,6 +58,19 @@ class _OptionsFlowBase(_FlowBase):
         pass
 
 
+class _CallableStub:
+    """Stand-in for HA selectors: callable validators returning the value."""
+
+    def __init__(self, *args, **kwargs):
+        self.args = args
+        self.kwargs = kwargs
+        for key, value in kwargs.items():
+            setattr(self, key, value)
+
+    def __call__(self, value, *args, **kwargs):
+        return value
+
+
 def _install_ha() -> None:
     def _callback(func):
         return func
@@ -73,10 +87,14 @@ def _install_ha() -> None:
         async_discovered_service_info=lambda *a, **k: [],
         async_register_callback=lambda *a, **k: (lambda: None),
     )
+    def _config_subentry(**kw):
+        kw.setdefault("subentry_id", uuid.uuid4().hex[:8])
+        return SimpleNamespace(**kw)
+
     _module(
         "homeassistant.config_entries",
         ConfigEntry=object,
-        ConfigSubentry=lambda **kw: SimpleNamespace(**kw),
+        ConfigSubentry=_config_subentry,
         ConfigFlow=_FlowBase,
         ConfigSubentryFlow=_FlowBase,
         OptionsFlow=_OptionsFlowBase,
@@ -84,18 +102,43 @@ def _install_ha() -> None:
         SubentryFlowResult=dict,
     )
     _module("homeassistant.core", HomeAssistant=object, callback=_callback)
+    _module(
+        "homeassistant.const",
+        EVENT_HOMEASSISTANT_STARTED="homeassistant_started",
+        Platform=SimpleNamespace(
+            SENSOR="sensor",
+            BINARY_SENSOR="binary_sensor",
+            SELECT="select",
+            SWITCH="switch",
+            BUTTON="button",
+        ),
+    )
     _module("homeassistant.data_entry_flow", FlowResult=dict)
     _module("homeassistant.helpers")
     _module("homeassistant.helpers.device_registry", async_get=lambda hass: _DeviceRegistry())
     _module("homeassistant.helpers.aiohttp_client", async_get_clientsession=lambda hass: None)
     _module(
         "homeassistant.helpers.selector",
+        DateSelector=_CallableStub,
+        NumberSelector=_CallableStub,
+        NumberSelectorConfig=lambda **kw: SimpleNamespace(**kw),
+        NumberSelectorMode=SimpleNamespace(BOX="box", SLIDER="slider"),
         SelectOptionDict=lambda **kw: SimpleNamespace(**kw),
-        SelectSelector=lambda **kw: SimpleNamespace(**kw),
+        SelectSelector=_CallableStub,
         SelectSelectorConfig=lambda **kw: SimpleNamespace(**kw),
         SelectSelectorMode=SimpleNamespace(LIST="list", DROPDOWN="dropdown"),
+        TextSelector=_CallableStub,
+        TextSelectorConfig=lambda **kw: SimpleNamespace(**kw),
+        TextSelectorType=SimpleNamespace(PASSWORD="password", TEXT="text"),
     )
     _module("homeassistant.helpers.storage", Store=_Store)
+    _module(
+        "homeassistant.components.websocket_api",
+        websocket_command=lambda *a, **kw: (lambda func: func),
+        async_response=lambda func: func,
+        async_register_command=lambda hass, handler: None,
+        ActiveConnection=object,
+    )
 
 
 def install() -> None:
@@ -132,6 +175,9 @@ class FakeConfigEntries:
     def async_add_subentry(self, entry, subentry) -> None:
         entry.subentries[subentry.subentry_id] = subentry
 
+    def async_remove_subentry(self, entry, subentry_id) -> bool:
+        return entry.subentries.pop(subentry_id, None) is not None
+
     def async_update_entry(self, entry, **kwargs) -> None:
         for key, value in kwargs.items():
             setattr(entry, key, value)
@@ -144,7 +190,7 @@ class FakeHass:
         self.data: dict = {}
         self.bus = FakeBus()
         self.config_entries = FakeConfigEntries()
-        self.config = SimpleNamespace(config_dir=".")
+        self.config = SimpleNamespace(config_dir=".", language="en")
         self.tasks: list[asyncio.Task] = []
 
     def async_create_task(self, target, name=None):

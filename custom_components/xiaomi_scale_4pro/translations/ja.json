@@ -54,7 +54,7 @@
           "data": {
             "name": "名前",
             "height": "身長 (cm)",
-            "age": "年齢",
+            "birthdate": "生年月日",
             "sex": "性別",
             "profile_id": "本体プロファイル ID (0 = 自動)",
             "reference_weight": "基準体重 (kg, 0 = 自動)",
@@ -67,7 +67,7 @@
           "data": {
             "name": "名前",
             "height": "身長 (cm)",
-            "age": "年齢",
+            "birthdate": "生年月日",
             "sex": "性別",
             "profile_id": "本体プロファイル ID (0 = 自動)",
             "reference_weight": "基準体重 (kg, 0 = 自動)",
@@ -78,6 +78,9 @@
       "abort": {
         "max_members_reached": "メンバー上限 (16) に達しました。",
         "reconfigure_successful": "更新しました。"
+      },
+      "error": {
+        "profile_id_taken": "このプロファイルスロットは使用中です。"
       }
     }
   },
@@ -92,7 +95,9 @@
           "cloud_bind": "ユーザー紐付け",
           "cloud_sync_menu": "クラウド同期",
           "cloud_auth": "クラウド QR 認証",
-          "cloud_disable": "クラウド同期を無効化"
+          "cloud_disable": "クラウド同期を無効化",
+          "pin_settings": "PIN 保護",
+          "cloud_credentials": "BLE クレデンシャルを取得"
         }
       },
       "settings": {
@@ -149,6 +154,22 @@
       },
       "cloud_disable": {
         "title": "クラウド同期を無効化しました"
+      },
+      "pin_settings": {
+        "title": "PIN 保護",
+        "description": "パネルとサービスでの変更操作に PIN を要求します。",
+        "data": {
+          "pin_enabled": "PIN 保護を有効化",
+          "pin": "PIN（空欄なら変更なし）"
+        }
+      },
+      "cloud_credentials": {
+        "title": "BLE クレデンシャルを取得",
+        "description": "Xiaomi クラウドから取得した本計の情報：\n\n- BLE トークン: {token_hint}\n- Beaconkey: {beaconkey_hint}\n\n保存するクレデンシャルを選択してください（現在の値を上書きします）。",
+        "data": {
+          "use_token": "BLE トークンを保存",
+          "use_beaconkey": "Beaconkey を保存"
+        }
       }
     },
     "progress": {
@@ -163,70 +184,421 @@
       "cloud_slot_stale": "紐付け先のクラウド枠が存在しません。再取得してください。",
       "cloud_bind_conflict": "重複した紐付けです。",
       "cloud_no_selection": "1件以上選択してください。",
-      "cloud_sync_failed": "同期失敗。"
+      "cloud_sync_failed": "同期失敗。",
+      "pin_required": "まず PIN を設定するか、既存のものを保持してください。",
+      "pin_invalid": "PIN は4〜32文字で入力してください。",
+      "credentials_not_found": "Xiaomi クラウドから本計の BLE クレデンシャルが返されませんでした。"
     },
     "abort": {
       "cloud_qr_timeout": "QR タイムアウト。",
       "not_loaded": "未ロードです。"
     }
   },
+  "services": {
+    "assign_record": {
+      "name": "測定記録を割り当てる",
+      "description": "ログの測定を世帯メンバーまたはゲストに手動で割り当てます。",
+      "fields": {
+        "target": {
+          "name": "割り当て先",
+          "description": "メンバー名、member_id、または \"guest\"。"
+        },
+        "log_id": {
+          "name": "ログ ID",
+          "description": "sensor.weigh_in_log 属性の log_id（省略時は直近の測定）。"
+        },
+        "log_ids": {
+          "name": "ログ ID リスト（一括）",
+          "description": "一括割り当ての log_id リスト（log_id より優先）。"
+        },
+        "pin": {
+          "name": "PIN",
+          "description": "PIN 保護が有効な場合に必須。"
+        },
+        "mac": {
+          "name": "体組成計の MAC アドレス",
+          "description": "複数の体組成計がある場合に指定します（任意）。"
+        }
+      }
+    },
+    "get_history": {
+      "name": "メンバーの測定履歴を照会",
+      "description": "世帯メンバーの現在の状態、傾向、履歴を返します。",
+      "fields": {
+        "member": {
+          "name": "世帯メンバー",
+          "description": "メンバー名または member_id。"
+        },
+        "start_time": {
+          "name": "開始タイムスタンプ",
+          "description": "この時刻以降の記録を返します。"
+        },
+        "end_time": {
+          "name": "終了タイムスタンプ",
+          "description": "この時刻以前の記録を返します。"
+        },
+        "index": {
+          "name": "記録インデックス（0 = 最新）",
+          "description": "新しい順のインデックスで1件返します。"
+        },
+        "limit": {
+          "name": "最大件数",
+          "description": "返す記録の上限。"
+        },
+        "format": {
+          "name": "出力形式",
+          "description": "json は構造化データ、csv は CSV テキストを返します。"
+        },
+        "mac": {
+          "name": "体組成計の MAC アドレス",
+          "description": "複数の体組成計がある場合に指定します（任意）。"
+        }
+      }
+    },
+    "get_logcat": {
+      "name": "統合測定ログを照会",
+      "description": "全メンバー/ゲストのログをフィルターとページネーション付きで返します。",
+      "fields": {
+        "member": {
+          "name": "メンバー",
+          "description": "メンバー名/member_id、\"guest\"、\"small_object\"、省略で全部。"
+        },
+        "ambiguous_only": {
+          "name": "あいまいのみ",
+          "description": "識別があいまいなエントリのみ。"
+        },
+        "start_time": {
+          "name": "開始タイムスタンプ",
+          "description": "この時刻以降。"
+        },
+        "end_time": {
+          "name": "終了タイムスタンプ",
+          "description": "この時刻以前。"
+        },
+        "offset": {
+          "name": "オフセット",
+          "description": "ページネーションのオフセット（新しい順）。"
+        },
+        "limit": {
+          "name": "最大件数",
+          "description": "最大件数（上限 500）。"
+        },
+        "mac": {
+          "name": "体組成計の MAC アドレス",
+          "description": "複数の体組成計がある場合に指定します（任意）。"
+        }
+      }
+    },
+    "delete_record": {
+      "name": "測定記録を削除",
+      "description": "log_id、またはメンバーとタイムスタンプで、ログと所有者の履歴から測定を1件削除します。",
+      "fields": {
+        "log_id": {
+          "name": "ログ ID",
+          "description": "sensor.weigh_in_log 属性の log_id。"
+        },
+        "member": {
+          "name": "メンバー",
+          "description": "メンバー名または member_id（log_id 省略時は timestamp と併用）。"
+        },
+        "timestamp": {
+          "name": "タイムスタンプ",
+          "description": "測定の Unix タイムスタンプ（log_id 省略時は member と併用）。"
+        },
+        "pin": {
+          "name": "PIN",
+          "description": "PIN 保護が有効な場合に必須。"
+        },
+        "mac": {
+          "name": "体組成計の MAC アドレス",
+          "description": "複数の体組成計がある場合に指定します（任意）。"
+        }
+      }
+    },
+    "clear_history": {
+      "name": "測定履歴をクリア",
+      "description": "メンバー（またはゲスト）の保存済み測定をすべて永久に削除します。",
+      "fields": {
+        "member": {
+          "name": "メンバー",
+          "description": "メンバー名または member_id。ゲストログは \"guest\" を指定。"
+        },
+        "pin": {
+          "name": "PIN",
+          "description": "PIN 保護が有効な場合に必須。"
+        },
+        "mac": {
+          "name": "体組成計の MAC アドレス",
+          "description": "複数の体組成計がある場合に指定します（任意）。"
+        }
+      }
+    },
+    "merge_members": {
+      "name": "メンバーを統合",
+      "description": "2人以上のメンバーの記録を新しいメンバーに統合し、元のメンバーを削除します。",
+      "fields": {
+        "sources": {
+          "name": "元のメンバー",
+          "description": "統合するメンバー名または member_id（2件以上）。"
+        },
+        "name": {
+          "name": "新しいメンバー名",
+          "description": "統合後メンバーの表示名（既存の名前と重複可）。"
+        },
+        "height": {
+          "name": "身長 (cm)",
+          "description": "新しいメンバーの身長。"
+        },
+        "sex": {
+          "name": "性別",
+          "description": "新しいメンバーの性別。"
+        },
+        "birthdate": {
+          "name": "生年月日",
+          "description": "新しいメンバーの生年月日（YYYY-MM-DD）。"
+        },
+        "profile_id": {
+          "name": "プロファイルスロット",
+          "description": "スロット（0 = 自動、1〜16。統合元のスロットは再利用可）。"
+        },
+        "delete_sources": {
+          "name": "元のメンバーを削除",
+          "description": "統合後に元のメンバーを削除（既定 true）。"
+        },
+        "pin": {
+          "name": "PIN",
+          "description": "PIN 保護が有効な場合に必須。"
+        },
+        "mac": {
+          "name": "体組成計の MAC アドレス",
+          "description": "複数の体組成計がある場合に指定します（任意）。"
+        }
+      }
+    },
+    "cloud_sync": {
+      "name": "Xiaomi クラウドと同期",
+      "description": "メンバーと測定記録を Mi Home クラウドと双方向に同期します（クラウド認証が必要）。",
+      "fields": {
+        "direction": {
+          "name": "同期方向",
+          "description": "both、mi_to_ha（Mi Home → HA）、ha_to_mi（HA → Mi Home）。"
+        },
+        "write_mode": {
+          "name": "書き込みモード",
+          "description": "merge（不足記録を追加）または overwrite（置き換え）。"
+        },
+        "member": {
+          "name": "対象 HA メンバー（任意）",
+          "description": "このメンバーだけを同期します。"
+        },
+        "pin": {
+          "name": "PIN",
+          "description": "PIN 保護が有効な場合に必須。"
+        },
+        "mac": {
+          "name": "体組成計の MAC アドレス",
+          "description": "複数の体組成計がある場合に指定します（任意）。"
+        }
+      }
+    }
+  },
   "entity": {
     "sensor": {
-      "weight": { "name": "体重" },
-      "live_weight": { "name": "リアルタイム体重" },
-      "measure_status": { "name": "測定状態" },
-      "last_person": { "name": "直近ユーザー" },
-      "weigh_in_log": { "name": "測定ログ" },
-      "guest_weight": { "name": "ゲスト体重" },
-      "small_object_weight": { "name": "小物重量" },
-      "pet_weight": { "name": "ペット体重" },
-      "baby_weight": { "name": "ベビー体重" },
-      "balance_duration": { "name": "バランス時間" },
-      "heart_rate": { "name": "心拍数" },
-      "impedance_low": { "name": "低周波インピーダンス (50 kHz)" },
-      "impedance_high": { "name": "高周波インピーダンス (250 kHz)" },
-      "battery_status": { "name": "電池状態" },
-      "offline_records_count": { "name": "オフライン記録数" },
-      "signal_strength": { "name": "信号強度" },
-      "bmi": { "name": "BMI" },
-      "body_fat": { "name": "体脂肪率" },
-      "muscle_mass": { "name": "筋肉量" },
-      "water": { "name": "体水分率" },
-      "bone_mass": { "name": "骨量" },
-      "bmr": { "name": "基礎代謝量" },
-      "visceral_fat": { "name": "内臓脂肪" },
-      "protein": { "name": "タンパク質" },
-      "lean_body_mass": { "name": "除脂肪体重" },
-      "ideal_weight": { "name": "標準体重" },
-      "metabolic_age": { "name": "体内年齢" },
-      "body_score": { "name": "体スコア" },
-      "body_type": { "name": "体型" },
-      "weight_change": { "name": "体重変化" },
-      "body_fat_change": { "name": "体脂肪変化" },
-      "weight_7d_avg": { "name": "7日平均" },
-      "weight_30d_change": { "name": "30日変化" },
-      "trend_direction": { "name": "体重トレンド" },
-      "weight_control": { "name": "体重コントロール" },
-      "fat_control": { "name": "脂肪コントロール" },
-      "muscle_control": { "name": "筋肉コントロール" },
-      "last_weigh_in": { "name": "最終測定時刻" },
-      "summary": { "name": "サマリー" }
+      "weight": {
+        "name": "体重"
+      },
+      "live_weight": {
+        "name": "リアルタイム体重"
+      },
+      "measure_status": {
+        "name": "測定状態",
+        "state": {
+          "prepare": "準備中",
+          "measuring": "測定中",
+          "locked": "ロック",
+          "heart_rate": "心拍数",
+          "overweight": "体重超過",
+          "timeout": "タイムアウト",
+          "small_object": "小物",
+          "passive_only": "パッシブ BLE のみ",
+          "released_for_mi_home": "Mi Home 向けに解放中"
+        }
+      },
+      "last_person": {
+        "name": "直近ユーザー"
+      },
+      "weigh_in_log": {
+        "name": "測定ログ"
+      },
+      "guest_weight": {
+        "name": "ゲスト体重"
+      },
+      "small_object_weight": {
+        "name": "小物重量"
+      },
+      "pet_weight": {
+        "name": "ペット体重"
+      },
+      "baby_weight": {
+        "name": "ベビー体重"
+      },
+      "balance_duration": {
+        "name": "バランス時間"
+      },
+      "heart_rate": {
+        "name": "心拍数"
+      },
+      "impedance_low": {
+        "name": "低周波インピーダンス (50 kHz)"
+      },
+      "impedance_high": {
+        "name": "高周波インピーダンス (250 kHz)"
+      },
+      "battery_status": {
+        "name": "電池状態",
+        "state": {
+          "full": "満タン",
+          "low": "残量わずか",
+          "empty": "空"
+        }
+      },
+      "offline_records_count": {
+        "name": "オフライン記録数"
+      },
+      "signal_strength": {
+        "name": "信号強度"
+      },
+      "bmi": {
+        "name": "BMI"
+      },
+      "body_fat": {
+        "name": "体脂肪率"
+      },
+      "muscle_mass": {
+        "name": "筋肉量"
+      },
+      "water": {
+        "name": "体水分率"
+      },
+      "bone_mass": {
+        "name": "骨量"
+      },
+      "bmr": {
+        "name": "基礎代謝量"
+      },
+      "visceral_fat": {
+        "name": "内臓脂肪"
+      },
+      "protein": {
+        "name": "タンパク質"
+      },
+      "lean_body_mass": {
+        "name": "除脂肪体重"
+      },
+      "ideal_weight": {
+        "name": "標準体重"
+      },
+      "metabolic_age": {
+        "name": "体内年齢"
+      },
+      "body_score": {
+        "name": "体スコア"
+      },
+      "body_type": {
+        "name": "体型",
+        "state": {
+          "lean": "痩せ型",
+          "underweight": "低体重",
+          "invisibly_obese": "隠れ肥満",
+          "slim_muscular": "細マッチョ",
+          "slim": "スリム",
+          "fit": "標準",
+          "muscular": "筋肉質",
+          "overweight": "肥満気味",
+          "athletic": "アスレチック",
+          "obese": "肥満"
+        }
+      },
+      "weight_change": {
+        "name": "体重変化"
+      },
+      "body_fat_change": {
+        "name": "体脂肪変化"
+      },
+      "weight_7d_avg": {
+        "name": "7日平均"
+      },
+      "weight_30d_change": {
+        "name": "30日変化"
+      },
+      "trend_direction": {
+        "name": "体重トレンド",
+        "state": {
+          "up": "上昇",
+          "down": "下降",
+          "stable": "安定"
+        }
+      },
+      "weight_control": {
+        "name": "体重コントロール"
+      },
+      "fat_control": {
+        "name": "脂肪コントロール"
+      },
+      "muscle_control": {
+        "name": "筋肉コントロール"
+      },
+      "last_weigh_in": {
+        "name": "最終測定時刻"
+      },
+      "summary": {
+        "name": "サマリー"
+      }
     },
     "binary_sensor": {
-      "stabilized": { "name": "測定完了" }
+      "stabilized": {
+        "name": "測定完了"
+      }
     },
     "select": {
-      "scale_unit": { "name": "表示単位" },
-      "work_mode": { "name": "動作モード" }
+      "scale_unit": {
+        "name": "表示単位",
+        "state": {
+          "kg": "kg",
+          "lb": "lb",
+          "jin": "斤"
+        }
+      },
+      "work_mode": {
+        "name": "動作モード",
+        "state": {
+          "regular": "通常",
+          "baby": "赤ちゃん",
+          "balance": "バランス",
+          "visitor": "ゲスト",
+          "once": "単回",
+          "pet_hold": "ペット抱っこ"
+        }
+      }
     },
     "switch": {
-      "heart_rate_switch": { "name": "心拍測定" },
-      "fast_reconnection": { "name": "高速再接続" },
-      "active_gatt": { "name": "アクティブ GATT" }
+      "heart_rate_switch": {
+        "name": "心拍測定"
+      },
+      "fast_reconnection": {
+        "name": "高速再接続"
+      },
+      "active_gatt": {
+        "name": "アクティブ GATT"
+      }
     },
     "button": {
-      "release_bluetooth": { "name": "Bluetooth 解放 (5分)" },
-      "cloud_sync": { "name": "Xiaomi クラウド同期" }
+      "release_bluetooth": {
+        "name": "Bluetooth 解放 (5分)"
+      },
+      "cloud_sync": {
+        "name": "Xiaomi クラウド同期"
+      }
     }
   }
 }

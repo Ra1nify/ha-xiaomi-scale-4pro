@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 MAX_RECORDS_PER_MEMBER = 200
-MAX_LOGCAT_ENTRIES = 100
+MAX_LOGCAT_ENTRIES = 500
 DEDUP_WINDOW_SECONDS = 15
 # A single weigh-in reaches the logcat once per BLE path (passive / GATT /
 # offline replay).  Those copies share the scale timestamp and report the same
@@ -18,11 +18,28 @@ SAME_WEIGH_IN_WEIGHT_KG = 0.5
 # Assigned-to buckets shared by several people: never fold two of them together.
 SHARED_LOGCAT_TARGETS = frozenset({"guest", "small_object"})
 SECONDS_PER_DAY = 86400
+BASELINE_WINDOW = 5
+
+
+def _median(values: list[float]) -> float | None:
+    """Return the median of values, or None for an empty list."""
+    if not values:
+        return None
+    ordered = sorted(values)
+    mid = len(ordered) // 2
+    if len(ordered) % 2:
+        return ordered[mid]
+    return (ordered[mid - 1] + ordered[mid]) / 2.0
 
 
 @dataclass(frozen=True)
 class WeighInSnapshot:
-    """Compact persisted weigh-in record for trend and biometric baseline tracking."""
+    """Compact persisted weigh-in record for trend and biometric baseline tracking.
+
+    ``body`` carries the full scale-computed body dict when the weigh-in
+    came from the scale, so state rebuilds can restore it exactly instead
+    of recomputing locally.
+    """
 
     timestamp: int
     weight: float
@@ -31,6 +48,7 @@ class WeighInSnapshot:
     impedance_low: float | None = None
     impedance_high: float | None = None
     heart_rate: int | None = None
+    body: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -52,6 +70,7 @@ class WeighInLogEntry:
     impedance_low: float | None = None
     impedance_high: float | None = None
     profile_id: int | None = None
+    body: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -99,6 +118,9 @@ class MemberHistoryManager:
                                 impedance_low=item.get("impedance_low"),
                                 impedance_high=item.get("impedance_high"),
                                 heart_rate=item.get("heart_rate"),
+                                body=item.get("body")
+                                if isinstance(item.get("body"), dict)
+                                else None,
                             )
                         )
                     except (KeyError, TypeError, ValueError):
@@ -125,6 +147,9 @@ class MemberHistoryManager:
                         impedance_low=item.get("impedance_low"),
                         impedance_high=item.get("impedance_high"),
                         profile_id=item.get("profile_id"),
+                        body=item.get("body")
+                        if isinstance(item.get("body"), dict)
+                        else None,
                     )
                     self._logcat.append(entry)
                     self._next_log_id = max(self._next_log_id, entry.log_id + 1)
@@ -188,6 +213,7 @@ class MemberHistoryManager:
         impedance_low: float | None = None,
         impedance_high: float | None = None,
         profile_id: int | None = None,
+        body: dict[str, Any] | None = None,
     ) -> WeighInLogEntry:
         """Append or merge a weigh-in into the global logcat.
 
@@ -223,6 +249,7 @@ class MemberHistoryManager:
                     profile_id=profile_id
                     if profile_id is not None
                     else existing.profile_id,
+                    body=body if body is not None else existing.body,
                 )
                 self._logcat[idx] = merged
                 return merged
@@ -243,6 +270,7 @@ class MemberHistoryManager:
             impedance_low=impedance_low,
             impedance_high=impedance_high,
             profile_id=profile_id,
+            body=body,
         )
         self._next_log_id += 1
         self._logcat.append(entry)
@@ -324,6 +352,9 @@ class MemberHistoryManager:
                     heart_rate=snapshot.heart_rate
                     if snapshot.heart_rate is not None
                     else existing.heart_rate,
+                    body=snapshot.body
+                    if snapshot.body is not None
+                    else existing.body,
                 )
                 snaps[idx] = merged
                 return self.get_trends(member_id), False
@@ -390,19 +421,106 @@ class MemberHistoryManager:
             total_records=len(snaps),
         )
 
-    def get_dynamic_baselines(self) -> dict[str, tuple[float | None, float | None]]:
-        """Return latest (weight, impedance_low) per member for L2 biometric matching."""
-        baselines: dict[str, tuple[float | None, float | None]] = {}
+    def get_dynamic_baselines(
+        self,
+    ) -> dict[str, tuple[float | None, float | None, float | None]]:
+        """Return robust per-member baselines for L2 biometric matching.
+
+        Each dimension is the median of the most recent few records, so a
+        single outlier weigh-in (wet feet, socks, a child standing still)
+        cannot drag the baseline.  Returns ``(weight, imp_low, imp_high)``.
+        """
+        baselines: dict[str, tuple[float | None, float | None, float | None]] = {}
         for member_id, snaps in self._records.items():
             if not snaps:
                 continue
-            latest_w = snaps[-1].weight
-            latest_imp = next(
-                (s.impedance_low for s in reversed(snaps) if s.impedance_low is not None),
-                None,
+            recent = snaps[-BASELINE_WINDOW:]
+            baselines[member_id] = (
+                _median([s.weight for s in recent]),
+                _median(
+                    [s.impedance_low for s in recent if s.impedance_low is not None]
+                ),
+                _median(
+                    [s.impedance_high for s in recent if s.impedance_high is not None]
+                ),
             )
-            baselines[member_id] = (latest_w, latest_imp)
         return baselines
+
+    def query_logcat(
+        self,
+        member_id: str | None = None,
+        ambiguous_only: bool = False,
+        start_time: int | None = None,
+        end_time: int | None = None,
+        offset: int = 0,
+        limit: int = 50,
+    ) -> tuple[list[WeighInLogEntry], int]:
+        """Query logcat entries newest-first with filters and pagination.
+
+        ``member_id`` matches the assigned_to bucket exactly, so callers pass
+        a member id or one of ``guest``/``small_object``.  Returns the page
+        and the total number of matching entries before pagination.
+        """
+        entries = list(reversed(self._logcat))
+        if member_id is not None:
+            entries = [e for e in entries if e.assigned_to == member_id]
+        if ambiguous_only:
+            entries = [e for e in entries if e.ambiguous]
+        if start_time is not None:
+            entries = [e for e in entries if e.timestamp >= start_time]
+        if end_time is not None:
+            entries = [e for e in entries if e.timestamp <= end_time]
+        total = len(entries)
+        page_size = max(1, min(limit, MAX_LOGCAT_ENTRIES))
+        start = max(0, offset)
+        return entries[start : start + page_size], total
+
+    def reassign_entries(
+        self,
+        source_ids: set[str],
+        target_id: str,
+        target_name: str,
+        method: str = "merged",
+    ) -> int:
+        """Rewrite logcat entries from source buckets to a target member.
+
+        Used by member merging: every entry previously assigned to a source
+        member is re-attributed to the new member.  Returns the count.
+        """
+        changed = 0
+        for idx, entry in enumerate(self._logcat):
+            if entry.assigned_to in source_ids:
+                self._logcat[idx] = replace(
+                    entry,
+                    assigned_to=target_id,
+                    assigned_name=target_name,
+                    method=method,
+                    ambiguous=False,
+                )
+                changed += 1
+        return changed
+
+    def remove_log_entry(self, log_id: int) -> WeighInLogEntry | None:
+        """Remove and return a logcat entry by id, or None when absent."""
+        for idx, entry in enumerate(self._logcat):
+            if entry.log_id == log_id:
+                return self._logcat.pop(idx)
+        return None
+
+    def clear_member(self, member_id: str) -> int:
+        """Remove all snapshots and logcat entries for one member.
+
+        Returns the number of history snapshots removed.
+        """
+        removed = len(self._records.pop(member_id, []))
+        self._logcat = [e for e in self._logcat if e.assigned_to != member_id]
+        return removed
+
+    def clear_guest_log(self) -> int:
+        """Remove all guest logcat entries. Returns how many were removed."""
+        before = len(self._logcat)
+        self._logcat = [e for e in self._logcat if e.assigned_to != "guest"]
+        return before - len(self._logcat)
 
     def get_snapshots(self, member_id: str) -> list[WeighInSnapshot]:
         """Return chronological snapshots for one member."""
@@ -441,6 +559,7 @@ class MemberHistoryManager:
                 "heart_rate": s.heart_rate,
                 "impedance_low": s.impedance_low,
                 "impedance_high": s.impedance_high,
+                "body": s.body,
             }
             for s in newest_first
         ]

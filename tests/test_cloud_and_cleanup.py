@@ -170,3 +170,62 @@ def test_get_user_records_stops_when_server_repeats_the_same_page():
 
     assert len(fetched) == 100
     assert len(calls) == 2  # second page adds nothing -> stop
+
+
+def test_fetch_scale_credentials_from_cloud():
+    mac = "24:64:77:AA:BB:CC"
+    client = _cloud_client(None)
+
+    async def fake_request(uri, payload):
+        if uri.endswith("device_list_page"):
+            return {
+                "list": [
+                    {"mac": "00:00:00:00:00:00", "did": "blt.other", "token": "0" * 24},
+                    {"mac": mac, "did": "blt.3.abc", "token": "A" * 24},
+                ]
+            }
+        if uri.endswith("blt_get_beaconkey"):
+            assert payload == {"did": "blt.3.abc", "pdid": 1}
+            return {"beaconkey": "B" * 32}
+        raise AssertionError(uri)
+
+    client.request = fake_request
+    result = asyncio.run(client.fetch_scale_credentials(mac))
+    assert result == {
+        "did": "blt.3.abc",
+        "token": "a" * 24,
+        "beaconkey": "b" * 32,
+    }
+
+
+def test_fetch_scale_credentials_tolerates_missing_token_and_beaconkey_failure():
+    mac = "24:64:77:AA:BB:CC"
+    client = _cloud_client(None)
+
+    async def fake_request(uri, payload):
+        if uri.endswith("device_list_page"):
+            return {"list": [{"mac": mac, "did": "blt.3.abc"}]}  # no token field
+        raise RuntimeError("beaconkey endpoint down")
+
+    client.request = fake_request
+    assert asyncio.run(client.fetch_scale_credentials(mac)) == {"did": "blt.3.abc"}
+
+    async def auth_fail_request(uri, payload):
+        raise cloud.CloudAuthError("expired")
+
+    client.request = auth_fail_request
+    try:
+        asyncio.run(client.fetch_scale_credentials(mac))
+        raise AssertionError("expected CloudAuthError")
+    except cloud.CloudAuthError:
+        pass
+
+
+def test_birthdate_exact_ms_roundtrip():
+    from datetime import date, datetime, timezone
+
+    birthdate = date(1990, 6, 15)
+    ms = cloud.birth_ms_from_birthdate(birthdate)
+    expected = int(datetime(1990, 6, 15, tzinfo=timezone.utc).timestamp() * 1000)
+    assert ms == expected
+    assert cloud.birthdate_from_ms(ms) == birthdate

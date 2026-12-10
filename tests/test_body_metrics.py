@@ -49,3 +49,35 @@ def test_weight_only_without_impedance():
 def test_invalid_inputs():
     assert calculate_body_metrics(0, 175, 30, const.SEX_MALE, 500) is None
     assert calculate_body_metrics(70, 0, 30, const.SEX_MALE, 500) is None
+
+
+def test_resolve_metrics_priority():
+    resolve = metrics_mod.resolve_metrics
+    scale_body = {"body_fat": 22.4, "water": 55.1, "muscle_mass": 50.1, "bmi": 24.0}
+
+    # Full scale body wins over local calculation.
+    metrics, source = resolve(
+        70.5, 178, 30, const.SEX_MALE, impedance=457.4, scale_body=scale_body
+    )
+    assert source == "scale"
+    assert metrics.body_fat == 22.4 and metrics.water == 55.1
+
+    # Recorded scale fat/muscle override the local computation.
+    metrics, source = resolve(
+        70.5, 178, 30, const.SEX_MALE, impedance=457.4,
+        log_body_fat=22.4, log_muscle=50.1, log_source="scale",
+    )
+    assert source == "scale"
+    assert metrics.body_fat == 22.4 and metrics.muscle_mass == 50.1
+
+    # Log values from a local source do not override.
+    metrics, source = resolve(
+        70.5, 178, 30, const.SEX_MALE, impedance=457.4,
+        log_body_fat=22.4, log_source="local",
+    )
+    assert source == "local"
+    assert metrics.body_fat != 22.4
+
+    # Plain local fallback.
+    metrics, source = resolve(70.5, 178, 30, const.SEX_MALE, impedance=457.4)
+    assert source == "local" and metrics is not None

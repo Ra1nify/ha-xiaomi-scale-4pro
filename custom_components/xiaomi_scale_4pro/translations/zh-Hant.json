@@ -54,7 +54,7 @@
           "data": {
             "name": "名稱",
             "height": "身高 (cm)",
-            "age": "年齡",
+            "birthdate": "出生日期",
             "sex": "性別",
             "profile_id": "秤端檔案 ID（0 = 自動）",
             "reference_weight": "參考體重（kg，0 = 自動）",
@@ -67,7 +67,7 @@
           "data": {
             "name": "名稱",
             "height": "身高 (cm)",
-            "age": "年齡",
+            "birthdate": "出生日期",
             "sex": "性別",
             "profile_id": "秤端檔案 ID（0 = 自動）",
             "reference_weight": "參考體重（kg，0 = 自動）",
@@ -78,6 +78,9 @@
       "abort": {
         "max_members_reached": "已達成員上限（16）。",
         "reconfigure_successful": "已更新成員。"
+      },
+      "error": {
+        "profile_id_taken": "該秤端檔案槽位已被佔用。"
       }
     }
   },
@@ -92,7 +95,9 @@
           "cloud_bind": "綁定雲端使用者",
           "cloud_sync_menu": "同步雲端資料",
           "cloud_auth": "雲端掃碼授權",
-          "cloud_disable": "停用雲端同步"
+          "cloud_disable": "停用雲端同步",
+          "pin_settings": "PIN 保護",
+          "cloud_credentials": "取得 BLE 憑證"
         }
       },
       "settings": {
@@ -149,6 +154,22 @@
       },
       "cloud_disable": {
         "title": "已停用雲端同步"
+      },
+      "pin_settings": {
+        "title": "PIN 保護",
+        "description": "在面板和服務中執行修改操作時要求輸入 PIN。",
+        "data": {
+          "pin_enabled": "啟用 PIN 保護",
+          "pin": "PIN（留空保持不變）"
+        }
+      },
+      "cloud_credentials": {
+        "title": "取得 BLE 憑證",
+        "description": "從小米雲端取得本秤憑證：\n\n- BLE token：{token_hint}\n- Beaconkey：{beaconkey_hint}\n\n選擇要儲存的憑證（會覆蓋現有值）。",
+        "data": {
+          "use_token": "儲存 BLE token",
+          "use_beaconkey": "儲存 Beaconkey"
+        }
       }
     },
     "progress": {
@@ -163,70 +184,421 @@
       "cloud_slot_stale": "已綁定的雲端槽位不存在。請重新擷取並綁定。",
       "cloud_bind_conflict": "存在重複的米家綁定。",
       "cloud_no_selection": "至少選擇一項。",
-      "cloud_sync_failed": "雲端同步失敗。"
+      "cloud_sync_failed": "雲端同步失敗。",
+      "pin_required": "請先設定 PIN，或保留現有 PIN。",
+      "pin_invalid": "PIN 須為 4-32 個字元。",
+      "credentials_not_found": "小米雲端未返回本秤的 BLE 憑證。"
     },
     "abort": {
       "cloud_qr_timeout": "掃碼逾時。",
       "not_loaded": "整合未載入。"
     }
   },
+  "services": {
+    "assign_record": {
+      "name": "歸檔稱重記錄",
+      "description": "將日誌中的一次稱重手動歸檔到指定成員或訪客。",
+      "fields": {
+        "target": {
+          "name": "目標對象",
+          "description": "成員姓名、member_id 或 \"guest\"。"
+        },
+        "log_id": {
+          "name": "日誌 ID",
+          "description": "sensor.weigh_in_log 屬性中的 log_id（省略時為最近一次稱重）。"
+        },
+        "log_ids": {
+          "name": "日誌 ID 列表（批次）",
+          "description": "批次歸屬的 log_id 列表（優先於單個 log_id）。"
+        },
+        "pin": {
+          "name": "PIN",
+          "description": "啟用 PIN 保護時必填的 PIN。"
+        },
+        "mac": {
+          "name": "體脂秤 MAC 位址",
+          "description": "配置多台體脂秤時可選填。"
+        }
+      }
+    },
+    "get_history": {
+      "name": "查詢成員稱重歷史",
+      "description": "返回成員的目前狀態、趨勢指標與歷史記錄。",
+      "fields": {
+        "member": {
+          "name": "家庭成員",
+          "description": "成員姓名或 member_id。"
+        },
+        "start_time": {
+          "name": "起始時間戳",
+          "description": "返回該時間及之後的記錄。"
+        },
+        "end_time": {
+          "name": "結束時間戳",
+          "description": "返回該時間及之前的記錄。"
+        },
+        "index": {
+          "name": "記錄序號（0 = 最新）",
+          "description": "依從新到舊的序號返回單筆記錄。"
+        },
+        "limit": {
+          "name": "最大記錄數",
+          "description": "返回記錄的數量上限。"
+        },
+        "format": {
+          "name": "輸出格式",
+          "description": "json 返回結構化記錄；csv 在 csv 欄位返回 CSV 文字。"
+        },
+        "mac": {
+          "name": "體脂秤 MAC 位址",
+          "description": "配置多台體脂秤時可選填。"
+        }
+      }
+    },
+    "get_logcat": {
+      "name": "查詢統一稱重日誌",
+      "description": "分頁返回全部成員/訪客的日誌記錄，可依條件篩選。",
+      "fields": {
+        "member": {
+          "name": "成員",
+          "description": "成員姓名/member_id、\"guest\"、\"small_object\"，省略為全部。"
+        },
+        "ambiguous_only": {
+          "name": "僅歧義記錄",
+          "description": "只返回識別存疑的記錄。"
+        },
+        "start_time": {
+          "name": "起始時間戳",
+          "description": "返回該時間及之後的記錄。"
+        },
+        "end_time": {
+          "name": "結束時間戳",
+          "description": "返回該時間及之前的記錄。"
+        },
+        "offset": {
+          "name": "偏移量",
+          "description": "分頁偏移（從新到舊）。"
+        },
+        "limit": {
+          "name": "最大條數",
+          "description": "返回的最大條數（上限 500）。"
+        },
+        "mac": {
+          "name": "體脂秤 MAC 位址",
+          "description": "配置多台體脂秤時可選填。"
+        }
+      }
+    },
+    "delete_record": {
+      "name": "刪除稱重記錄",
+      "description": "依 log_id，或依成員與時間戳，刪除日誌及對應成員歷史中的一筆稱重記錄。",
+      "fields": {
+        "log_id": {
+          "name": "日誌 ID",
+          "description": "sensor.weigh_in_log 屬性中的 log_id。"
+        },
+        "member": {
+          "name": "成員",
+          "description": "成員姓名或 member_id（未填 log_id 時需與 timestamp 一起填寫）。"
+        },
+        "timestamp": {
+          "name": "時間戳",
+          "description": "稱重的 Unix 時間戳（未填 log_id 時需與 member 一起填寫）。"
+        },
+        "pin": {
+          "name": "PIN",
+          "description": "啟用 PIN 保護時必填的 PIN。"
+        },
+        "mac": {
+          "name": "體脂秤 MAC 位址",
+          "description": "配置多台體脂秤時可選填。"
+        }
+      }
+    },
+    "clear_history": {
+      "name": "清空稱重歷史",
+      "description": "永久刪除某位成員（或訪客）的全部已存稱重記錄。",
+      "fields": {
+        "member": {
+          "name": "成員",
+          "description": "成員姓名或 member_id；填 \"guest\" 清空訪客日誌。"
+        },
+        "pin": {
+          "name": "PIN",
+          "description": "啟用 PIN 保護時必填的 PIN。"
+        },
+        "mac": {
+          "name": "體脂秤 MAC 位址",
+          "description": "配置多台體脂秤時可選填。"
+        }
+      }
+    },
+    "merge_members": {
+      "name": "合併成員資料",
+      "description": "把兩名或以上成員的資料合併為一個新成員，並刪除來源成員。",
+      "fields": {
+        "sources": {
+          "name": "來源成員",
+          "description": "要合併的成員姓名或 member_id（至少兩個）。"
+        },
+        "name": {
+          "name": "新成員姓名",
+          "description": "合併後新成員的顯示名（可與已有姓名重複）。"
+        },
+        "height": {
+          "name": "身高 (cm)",
+          "description": "新成員的身高。"
+        },
+        "sex": {
+          "name": "性別",
+          "description": "新成員的性別。"
+        },
+        "birthdate": {
+          "name": "出生日期",
+          "description": "新成員的出生日期（YYYY-MM-DD）。"
+        },
+        "profile_id": {
+          "name": "秤端檔案槽位",
+          "description": "秤端檔案槽位（0 = 自動，1-16；可複用被合併來源成員的槽位）。"
+        },
+        "delete_sources": {
+          "name": "刪除來源成員",
+          "description": "合併後刪除來源成員檔案（預設 true）。"
+        },
+        "pin": {
+          "name": "PIN",
+          "description": "啟用 PIN 保護時必填的 PIN。"
+        },
+        "mac": {
+          "name": "體脂秤 MAC 位址",
+          "description": "配置多台體脂秤時可選填。"
+        }
+      }
+    },
+    "cloud_sync": {
+      "name": "同步小米雲端資料",
+      "description": "與米家雲端雙向同步成員與稱重記錄（需先完成雲端授權）。",
+      "fields": {
+        "direction": {
+          "name": "同步方向",
+          "description": "both、mi_to_ha（米家到 HA）或 ha_to_mi（HA 到米家）。"
+        },
+        "write_mode": {
+          "name": "寫入模式",
+          "description": "merge（疊加缺失記錄）或 overwrite（覆蓋目標記錄）。"
+        },
+        "member": {
+          "name": "指定 HA 成員（可選）",
+          "description": "僅同步該成員。"
+        },
+        "pin": {
+          "name": "PIN",
+          "description": "啟用 PIN 保護時必填的 PIN。"
+        },
+        "mac": {
+          "name": "體脂秤 MAC 位址",
+          "description": "配置多台體脂秤時可選填。"
+        }
+      }
+    }
+  },
   "entity": {
     "sensor": {
-      "weight": { "name": "體重" },
-      "live_weight": { "name": "即時體重" },
-      "measure_status": { "name": "測量狀態" },
-      "last_person": { "name": "最近成員" },
-      "weigh_in_log": { "name": "稱重日誌" },
-      "guest_weight": { "name": "訪客體重" },
-      "small_object_weight": { "name": "小物件重量" },
-      "pet_weight": { "name": "抱寵體重" },
-      "baby_weight": { "name": "抱嬰體重" },
-      "balance_duration": { "name": "平衡時長" },
-      "heart_rate": { "name": "心率" },
-      "impedance_low": { "name": "低頻阻抗 (50 kHz)" },
-      "impedance_high": { "name": "高頻阻抗 (250 kHz)" },
-      "battery_status": { "name": "電池狀態" },
-      "offline_records_count": { "name": "離線記錄數" },
-      "signal_strength": { "name": "訊號強度" },
-      "bmi": { "name": "BMI" },
-      "body_fat": { "name": "體脂率" },
-      "muscle_mass": { "name": "肌肉量" },
-      "water": { "name": "水分" },
-      "bone_mass": { "name": "骨量" },
-      "bmr": { "name": "基礎代謝率" },
-      "visceral_fat": { "name": "內臟脂肪" },
-      "protein": { "name": "蛋白質" },
-      "lean_body_mass": { "name": "去脂體重" },
-      "ideal_weight": { "name": "理想體重" },
-      "metabolic_age": { "name": "身體年齡" },
-      "body_score": { "name": "身體得分" },
-      "body_type": { "name": "體型" },
-      "weight_change": { "name": "體重變化" },
-      "body_fat_change": { "name": "體脂變化" },
-      "weight_7d_avg": { "name": "7 天均值" },
-      "weight_30d_change": { "name": "30 天變化" },
-      "trend_direction": { "name": "體重趨勢" },
-      "weight_control": { "name": "體重控制" },
-      "fat_control": { "name": "脂肪控制" },
-      "muscle_control": { "name": "肌肉控制" },
-      "last_weigh_in": { "name": "最近稱重時間" },
-      "summary": { "name": "摘要" }
+      "weight": {
+        "name": "體重"
+      },
+      "live_weight": {
+        "name": "即時體重"
+      },
+      "measure_status": {
+        "name": "測量狀態",
+        "state": {
+          "prepare": "準備中",
+          "measuring": "測量中",
+          "locked": "已鎖定",
+          "heart_rate": "測心率",
+          "overweight": "超重",
+          "timeout": "超時",
+          "small_object": "小物件",
+          "passive_only": "僅被動藍牙",
+          "released_for_mi_home": "已讓出給米家"
+        }
+      },
+      "last_person": {
+        "name": "最近成員"
+      },
+      "weigh_in_log": {
+        "name": "稱重日誌"
+      },
+      "guest_weight": {
+        "name": "訪客體重"
+      },
+      "small_object_weight": {
+        "name": "小物件重量"
+      },
+      "pet_weight": {
+        "name": "抱寵體重"
+      },
+      "baby_weight": {
+        "name": "抱嬰體重"
+      },
+      "balance_duration": {
+        "name": "平衡時長"
+      },
+      "heart_rate": {
+        "name": "心率"
+      },
+      "impedance_low": {
+        "name": "低頻阻抗 (50 kHz)"
+      },
+      "impedance_high": {
+        "name": "高頻阻抗 (250 kHz)"
+      },
+      "battery_status": {
+        "name": "電池狀態",
+        "state": {
+          "full": "滿電",
+          "low": "電量低",
+          "empty": "沒電"
+        }
+      },
+      "offline_records_count": {
+        "name": "離線記錄數"
+      },
+      "signal_strength": {
+        "name": "訊號強度"
+      },
+      "bmi": {
+        "name": "BMI"
+      },
+      "body_fat": {
+        "name": "體脂率"
+      },
+      "muscle_mass": {
+        "name": "肌肉量"
+      },
+      "water": {
+        "name": "水分"
+      },
+      "bone_mass": {
+        "name": "骨量"
+      },
+      "bmr": {
+        "name": "基礎代謝率"
+      },
+      "visceral_fat": {
+        "name": "內臟脂肪"
+      },
+      "protein": {
+        "name": "蛋白質"
+      },
+      "lean_body_mass": {
+        "name": "去脂體重"
+      },
+      "ideal_weight": {
+        "name": "理想體重"
+      },
+      "metabolic_age": {
+        "name": "身體年齡"
+      },
+      "body_score": {
+        "name": "身體得分"
+      },
+      "body_type": {
+        "name": "體型",
+        "state": {
+          "lean": "精瘦",
+          "underweight": "偏瘦",
+          "invisibly_obese": "隱性肥胖",
+          "slim_muscular": "纖細肌肉",
+          "slim": "纖細",
+          "fit": "標準",
+          "muscular": "肌肉型",
+          "overweight": "超重",
+          "athletic": "健壯",
+          "obese": "肥胖"
+        }
+      },
+      "weight_change": {
+        "name": "體重變化"
+      },
+      "body_fat_change": {
+        "name": "體脂變化"
+      },
+      "weight_7d_avg": {
+        "name": "7 天均值"
+      },
+      "weight_30d_change": {
+        "name": "30 天變化"
+      },
+      "trend_direction": {
+        "name": "體重趨勢",
+        "state": {
+          "up": "上升",
+          "down": "下降",
+          "stable": "平穩"
+        }
+      },
+      "weight_control": {
+        "name": "體重控制"
+      },
+      "fat_control": {
+        "name": "脂肪控制"
+      },
+      "muscle_control": {
+        "name": "肌肉控制"
+      },
+      "last_weigh_in": {
+        "name": "最近稱重時間"
+      },
+      "summary": {
+        "name": "摘要"
+      }
     },
     "binary_sensor": {
-      "stabilized": { "name": "測量完成" }
+      "stabilized": {
+        "name": "測量完成"
+      }
     },
     "select": {
-      "scale_unit": { "name": "顯示單位" },
-      "work_mode": { "name": "工作模式" }
+      "scale_unit": {
+        "name": "顯示單位",
+        "state": {
+          "kg": "千克",
+          "lb": "磅",
+          "jin": "斤"
+        }
+      },
+      "work_mode": {
+        "name": "工作模式",
+        "state": {
+          "regular": "普通",
+          "baby": "抱嬰",
+          "balance": "平衡",
+          "visitor": "訪客",
+          "once": "單次",
+          "pet_hold": "抱寵"
+        }
+      }
     },
     "switch": {
-      "heart_rate_switch": { "name": "心率偵測" },
-      "fast_reconnection": { "name": "快速回連" },
-      "active_gatt": { "name": "主動 GATT" }
+      "heart_rate_switch": {
+        "name": "心率偵測"
+      },
+      "fast_reconnection": {
+        "name": "快速回連"
+      },
+      "active_gatt": {
+        "name": "主動 GATT"
+      }
     },
     "button": {
-      "release_bluetooth": { "name": "讓出藍牙 (5 分鐘)" },
-      "cloud_sync": { "name": "同步小米雲端" }
+      "release_bluetooth": {
+        "name": "讓出藍牙 (5 分鐘)"
+      },
+      "cloud_sync": {
+        "name": "同步小米雲端"
+      }
     }
   }
 }

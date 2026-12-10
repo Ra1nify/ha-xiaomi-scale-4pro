@@ -18,6 +18,18 @@ assign_record:
         number:
           min: 1
           mode: box
+    log_ids:
+      name: Log IDs (batch)
+      description: List of log_id values for batch assignment (overrides log_id).
+      required: false
+      selector:
+        object:
+    pin:
+      name: PIN
+      description: PIN required when PIN protection is enabled.
+      required: false
+      selector:
+        text:
     mac:
       name: Scale MAC address
       description: Optional MAC address if you have multiple scales configured.
@@ -67,6 +79,202 @@ get_history:
           min: 1
           max: 200
           mode: box
+    format:
+      name: Output format
+      description: "json returns structured records; csv returns CSV text in the csv field."
+      required: false
+      default: json
+      selector:
+        select:
+          options:
+            - json
+            - csv
+    mac:
+      name: Scale MAC address
+      required: false
+      selector:
+        text:
+
+get_logcat:
+  name: Query unified weigh-in log
+  description: Return logcat entries across all members/guests with filters and pagination.
+  fields:
+    member:
+      name: Member
+      description: 'Member name/member_id, "guest", "small_object", or omit for all.'
+      required: false
+      selector:
+        text:
+    ambiguous_only:
+      name: Ambiguous only
+      description: Only return entries whose identification was ambiguous.
+      required: false
+      default: false
+      selector:
+        boolean:
+    start_time:
+      name: Start Unix timestamp
+      required: false
+      selector:
+        number:
+          min: 0
+          mode: box
+    end_time:
+      name: End Unix timestamp
+      required: false
+      selector:
+        number:
+          min: 0
+          mode: box
+    offset:
+      name: Offset
+      description: Pagination offset (newest first).
+      required: false
+      default: 0
+      selector:
+        number:
+          min: 0
+          mode: box
+    limit:
+      name: Max entries
+      description: Maximum entries to return (max 500).
+      required: false
+      default: 50
+      selector:
+        number:
+          min: 1
+          mode: box
+    mac:
+      name: Scale MAC address
+      required: false
+      selector:
+        text:
+
+delete_record:
+  name: Delete weigh-in record
+  description: Delete one weigh-in from the logcat and the owner's history by log_id, or by member and timestamp.
+  fields:
+    log_id:
+      name: Log ID
+      description: Log ID from sensor.weigh_in_log attributes.
+      required: false
+      selector:
+        number:
+          min: 1
+          mode: box
+    member:
+      name: Member
+      description: Member name or member_id (required together with timestamp when log_id is omitted).
+      required: false
+      example: "Member 1"
+      selector:
+        text:
+    timestamp:
+      name: Timestamp
+      description: Weigh-in Unix timestamp (required together with member when log_id is omitted).
+      required: false
+      selector:
+        number:
+          min: 0
+          mode: box
+    pin:
+      name: PIN
+      description: PIN required when PIN protection is enabled.
+      required: false
+      selector:
+        text:
+    mac:
+      name: Scale MAC address
+      required: false
+      selector:
+        text:
+
+clear_history:
+  name: Clear weigh-in history
+  description: Permanently delete all stored weigh-ins for one member, or for guest.
+  fields:
+    member:
+      name: Member
+      description: 'Member name or member_id, or "guest" to clear the guest log.'
+      required: true
+      example: "Member 1"
+      selector:
+        text:
+    pin:
+      name: PIN
+      description: PIN required when PIN protection is enabled.
+      required: false
+      selector:
+        text:
+    mac:
+      name: Scale MAC address
+      required: false
+      selector:
+        text:
+
+merge_members:
+  name: Merge members
+  description: Merge two or more members' records into a new member and remove the source members.
+  fields:
+    sources:
+      name: Source members
+      description: Member names or member_ids to merge (at least two).
+      required: true
+      selector:
+        object:
+    name:
+      name: New member name
+      description: Display name for the merged member (may duplicate an existing name).
+      required: true
+      selector:
+        text:
+    height:
+      name: Height (cm)
+      description: Height of the new member.
+      required: true
+      selector:
+        number:
+          min: 50
+          max: 250
+          mode: box
+    sex:
+      name: Sex
+      description: Sex of the new member.
+      required: true
+      selector:
+        select:
+          options:
+            - male
+            - female
+    birthdate:
+      name: Date of birth
+      description: Date of birth of the new member (YYYY-MM-DD).
+      required: true
+      selector:
+        text:
+    profile_id:
+      name: Scale profile slot
+      description: Scale profile slot (0 = automatic, 1-16; slots of merged sources may be reused).
+      required: false
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 16
+          mode: box
+    delete_sources:
+      name: Delete source members
+      description: Delete source member profiles after merging (default true).
+      required: false
+      default: true
+      selector:
+        boolean:
+    pin:
+      name: PIN
+      description: PIN required when PIN protection is enabled.
+      required: false
+      selector:
+        text:
     mac:
       name: Scale MAC address
       required: false
@@ -99,6 +307,12 @@ cloud_sync:
             - "overwrite"
     member:
       name: Specific HA member (optional)
+      required: false
+      selector:
+        text:
+    pin:
+      name: PIN
+      description: PIN required when PIN protection is enabled.
       required: false
       selector:
         text:

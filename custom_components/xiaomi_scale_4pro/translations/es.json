@@ -1,0 +1,604 @@
+{
+  "title": "Xiaomi Body Composition Scale 4 Pro",
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "title": "Seleccionar dispositivo",
+        "description": "Selecciona una báscula detectada o introduce la MAC manualmente.",
+        "data": {
+          "mac": "Dispositivo"
+        }
+      },
+      "manual": {
+        "title": "Configuración manual",
+        "description": "Configura la dirección MAC y las credenciales BLE.",
+        "data": {
+          "mac": "Dirección MAC",
+          "bindkey": "BLE Bindkey (32 caracteres hexadecimales)",
+          "ble_token": "BLE Token (24 caracteres hexadecimales, opcional)",
+          "enable_gatt": "GATT activo"
+        }
+      },
+      "bluetooth_confirm": {
+        "title": "Configurar báscula",
+        "description": "Dispositivo {mac}. Configura las credenciales BLE.",
+        "data": {
+          "bindkey": "BLE Bindkey (32 caracteres hexadecimales)",
+          "ble_token": "BLE Token (24 caracteres hexadecimales, opcional)",
+          "enable_gatt": "GATT activo"
+        }
+      }
+    },
+    "error": {
+      "invalid_mac": "Formato de MAC no válido.",
+      "invalid_bindkey": "El Bindkey debe tener 32 caracteres hexadecimales.",
+      "invalid_ble_token": "El BLE Token debe estar vacío o tener 24 caracteres hexadecimales."
+    },
+    "abort": {
+      "already_configured": "Ya está configurado.",
+      "not_supported": "Dispositivo no compatible."
+    }
+  },
+  "config_subentries": {
+    "member": {
+      "entry_type": "Miembro",
+      "initiate_flow": {
+        "user": "Añadir miembro",
+        "reconfigure": "Editar miembro"
+      },
+      "step": {
+        "user": {
+          "title": "Añadir miembro",
+          "description": "Crear perfil de miembro (máx. 16).",
+          "data": {
+            "name": "Nombre",
+            "height": "Altura (cm)",
+            "birthdate": "Fecha de nacimiento",
+            "sex": "Sexo",
+            "profile_id": "ID de perfil en la báscula (0 = automático)",
+            "reference_weight": "Peso de referencia (kg, 0 = automático)",
+            "reference_impedance": "Impedancia de referencia a 50 kHz (Ω, 0 = automático)"
+          }
+        },
+        "reconfigure": {
+          "title": "Editar miembro",
+          "description": "Actualizar perfil de miembro.",
+          "data": {
+            "name": "Nombre",
+            "height": "Altura (cm)",
+            "birthdate": "Fecha de nacimiento",
+            "sex": "Sexo",
+            "profile_id": "ID de perfil en la báscula (0 = automático)",
+            "reference_weight": "Peso de referencia (kg, 0 = automático)",
+            "reference_impedance": "Impedancia de referencia a 50 kHz (Ω, 0 = automático)"
+          }
+        }
+      },
+      "abort": {
+        "max_members_reached": "Se alcanzó el límite de miembros (16).",
+        "reconfigure_successful": "Miembro actualizado."
+      },
+      "error": {
+        "profile_id_taken": "Este espacio de perfil ya está en uso."
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Ajustes",
+        "description": "Configuración BLE/GATT y sincronización en la nube.",
+        "menu_options": {
+          "settings": "Claves BLE y GATT",
+          "cloud_fetch": "Obtener espacios en la nube",
+          "cloud_bind": "Vincular usuarios en la nube",
+          "cloud_sync_menu": "Sincronizar datos en la nube",
+          "cloud_auth": "Autorización QR en la nube",
+          "cloud_disable": "Desactivar sincronización en la nube",
+          "pin_settings": "Protección PIN",
+          "cloud_credentials": "Obtener credenciales BLE"
+        }
+      },
+      "settings": {
+        "title": "Claves BLE y GATT",
+        "description": "Actualiza las credenciales BLE y el interruptor GATT.",
+        "data": {
+          "bindkey": "BLE Bindkey (32 caracteres hexadecimales)",
+          "ble_token": "BLE Token (24 caracteres hexadecimales, opcional)",
+          "enable_gatt": "GATT activo"
+        }
+      },
+      "cloud_fetch": {
+        "title": "Espacios en la nube ({used}/{max_mi})",
+        "description": "Espacios de Mi Home:\n\n{slots}"
+      },
+      "cloud_bind": {
+        "title": "Vincular usuarios",
+        "description": "Emparejar HAOS ({ha_count}) con Mi Home ({mi_count}/6)."
+      },
+      "cloud_sync_menu": {
+        "title": "Dirección de sincronización",
+        "description": "Selecciona la dirección de sincronización.",
+        "menu_options": {
+          "cloud_sync_mi_to_ha": "Mi Home -> HAOS",
+          "cloud_sync_ha_to_mi": "HAOS -> Mi Home"
+        }
+      },
+      "cloud_sync_mi_to_ha": {
+        "title": "Mi Home -> HAOS",
+        "description": "HAOS {ha_used}/{ha_max} | Mi Home {mi_used}/{mi_max}. Formato: HAOS | Mi Home.",
+        "data": {
+          "sync_pairs": "Sincronizar",
+          "overwrite_pairs": "Sobrescribir (sin marcar = fusionar)"
+        }
+      },
+      "cloud_sync_ha_to_mi": {
+        "title": "HAOS -> Mi Home",
+        "description": "HAOS {ha_used}/{ha_max} | Mi Home {mi_used}/{mi_max}. Formato: HAOS | Mi Home.",
+        "data": {
+          "sync_pairs": "Sincronizar",
+          "overwrite_pairs": "Sobrescribir (sin marcar = fusionar)"
+        }
+      },
+      "cloud_auth": {
+        "title": "Región en la nube",
+        "description": "Selecciona la región de Xiaomi Cloud.",
+        "data": {
+          "cloud_region": "Región"
+        }
+      },
+      "cloud_qr": {
+        "title": "Autorización QR",
+        "description": "![QR]({qr_url})\n\n{login_url}\n\nEscanea el código QR con la app Mi Home y luego envía este formulario."
+      },
+      "cloud_disable": {
+        "title": "Sincronización en la nube desactivada"
+      },
+      "pin_settings": {
+        "title": "Protección PIN",
+        "description": "Requerir un PIN para las operaciones de modificación en el panel y los servicios.",
+        "data": {
+          "pin_enabled": "Activar protección PIN",
+          "pin": "PIN (dejar vacío para mantenerlo)"
+        }
+      },
+      "cloud_credentials": {
+        "title": "Obtener credenciales BLE",
+        "description": "Credenciales obtenidas de Xiaomi Cloud para esta báscula:\n\n- Token BLE: {token_hint}\n- Beaconkey: {beaconkey_hint}\n\nSelecciona qué credenciales guardar (sobrescribe los valores actuales).",
+        "data": {
+          "use_token": "Guardar token BLE",
+          "use_beaconkey": "Guardar beaconkey"
+        }
+      }
+    },
+    "progress": {
+      "wait_qr": "Esperando confirmación QR..."
+    },
+    "error": {
+      "invalid_bindkey": "El Bindkey debe tener 32 caracteres hexadecimales.",
+      "invalid_ble_token": "El BLE Token debe estar vacío o tener 24 caracteres hexadecimales.",
+      "cloud_auth_failed": "Error al iniciar sesión en la nube.",
+      "cloud_qr_expired": "El código QR caducó; se ha generado uno nuevo.",
+      "cloud_slot_limit": "Límite de espacios superado (HAOS 16 / Mi Home 6).",
+      "cloud_slot_stale": "El espacio vinculado ya no existe. Vuelve a obtenerlo y vincula de nuevo.",
+      "cloud_bind_conflict": "Vinculación duplicada con Mi Home.",
+      "cloud_no_selection": "Selecciona al menos una fila.",
+      "cloud_sync_failed": "Error en la sincronización en la nube.",
+      "pin_required": "Establece primero un PIN o conserva el actual.",
+      "pin_invalid": "El PIN debe tener entre 4 y 32 caracteres.",
+      "credentials_not_found": "Xiaomi Cloud no devolvió credenciales BLE para esta báscula."
+    },
+    "abort": {
+      "cloud_qr_timeout": "Se agotó el tiempo de inicio de sesión QR.",
+      "not_loaded": "Integración no cargada."
+    }
+  },
+  "services": {
+    "assign_record": {
+      "name": "Asignar pesada",
+      "description": "Asignar manualmente una pesada del registro a un miembro del hogar o a un invitado.",
+      "fields": {
+        "target": {
+          "name": "Persona destino",
+          "description": "Nombre del miembro, member_id o \"guest\"."
+        },
+        "log_id": {
+          "name": "ID de registro",
+          "description": "log_id opcional de los atributos de sensor.weigh_in_log (por defecto, la pesada más reciente)."
+        },
+        "log_ids": {
+          "name": "IDs de registro (lote)",
+          "description": "Lista de log_id para asignación por lotes (prioritaria sobre log_id)."
+        },
+        "pin": {
+          "name": "PIN",
+          "description": "PIN requerido si la protección PIN está activada."
+        },
+        "mac": {
+          "name": "Dirección MAC de la báscula",
+          "description": "Dirección MAC opcional si hay varias básculas configuradas."
+        }
+      }
+    },
+    "get_history": {
+      "name": "Consultar historial de pesadas",
+      "description": "Devuelve el estado actual, las tendencias y los registros históricos de un miembro.",
+      "fields": {
+        "member": {
+          "name": "Miembro del hogar",
+          "description": "Nombre del miembro o member_id."
+        },
+        "start_time": {
+          "name": "Marca de tiempo inicial",
+          "description": "Devuelve registros desde esta hora."
+        },
+        "end_time": {
+          "name": "Marca de tiempo final",
+          "description": "Devuelve registros hasta esta hora."
+        },
+        "index": {
+          "name": "Índice de registro (0 = más reciente)",
+          "description": "Devuelve un solo registro por su índice."
+        },
+        "limit": {
+          "name": "Máx. de registros",
+          "description": "Número máximo de registros a devolver."
+        },
+        "format": {
+          "name": "Formato de salida",
+          "description": "json devuelve datos estructurados; csv devuelve texto CSV."
+        },
+        "mac": {
+          "name": "Dirección MAC de la báscula",
+          "description": "Dirección MAC opcional si hay varias básculas configuradas."
+        }
+      }
+    },
+    "get_logcat": {
+      "name": "Consultar registro unificado",
+      "description": "Devuelve entradas del registro de todos los miembros/invitados con filtros y paginación.",
+      "fields": {
+        "member": {
+          "name": "Miembro",
+          "description": "Nombre/member_id, \"guest\", \"small_object\", u omitir para todos."
+        },
+        "ambiguous_only": {
+          "name": "Solo ambiguos",
+          "description": "Devuelve solo entradas con identificación ambigua."
+        },
+        "start_time": {
+          "name": "Marca de tiempo inicial",
+          "description": "Entradas desde esta hora."
+        },
+        "end_time": {
+          "name": "Marca de tiempo final",
+          "description": "Entradas hasta esta hora."
+        },
+        "offset": {
+          "name": "Desplazamiento",
+          "description": "Desplazamiento de paginación (más reciente primero)."
+        },
+        "limit": {
+          "name": "Máx. de entradas",
+          "description": "Máximo de entradas (máx. 500)."
+        },
+        "mac": {
+          "name": "Dirección MAC de la báscula",
+          "description": "Dirección MAC opcional si hay varias básculas configuradas."
+        }
+      }
+    },
+    "delete_record": {
+      "name": "Eliminar pesada",
+      "description": "Elimina una pesada del registro y del historial de su propietario por log_id, o por miembro y marca de tiempo.",
+      "fields": {
+        "log_id": {
+          "name": "ID de registro",
+          "description": "log_id de los atributos de sensor.weigh_in_log."
+        },
+        "member": {
+          "name": "Miembro",
+          "description": "Nombre del miembro o member_id (requerido con timestamp si se omite log_id)."
+        },
+        "timestamp": {
+          "name": "Marca de tiempo",
+          "description": "Marca de tiempo Unix de la pesada (requerida con member si se omite log_id)."
+        },
+        "pin": {
+          "name": "PIN",
+          "description": "PIN requerido si la protección PIN está activada."
+        },
+        "mac": {
+          "name": "Dirección MAC de la báscula",
+          "description": "Dirección MAC opcional si hay varias básculas configuradas."
+        }
+      }
+    },
+    "clear_history": {
+      "name": "Borrar historial de pesadas",
+      "description": "Elimina permanentemente todas las pesadas almacenadas de un miembro, o del invitado.",
+      "fields": {
+        "member": {
+          "name": "Miembro",
+          "description": "Nombre del miembro o member_id, o \"guest\" para borrar el registro de invitado."
+        },
+        "pin": {
+          "name": "PIN",
+          "description": "PIN requerido si la protección PIN está activada."
+        },
+        "mac": {
+          "name": "Dirección MAC de la báscula",
+          "description": "Dirección MAC opcional si hay varias básculas configuradas."
+        }
+      }
+    },
+    "merge_members": {
+      "name": "Fusionar miembros",
+      "description": "Fusiona los registros de dos o más miembros en un miembro nuevo y elimina los miembros de origen.",
+      "fields": {
+        "sources": {
+          "name": "Miembros de origen",
+          "description": "Nombres o member_id a fusionar (al menos dos)."
+        },
+        "name": {
+          "name": "Nombre del nuevo miembro",
+          "description": "Nombre visible del miembro fusionado (puede duplicar un nombre existente)."
+        },
+        "height": {
+          "name": "Altura (cm)",
+          "description": "Altura del nuevo miembro."
+        },
+        "sex": {
+          "name": "Sexo",
+          "description": "Sexo del nuevo miembro."
+        },
+        "birthdate": {
+          "name": "Fecha de nacimiento",
+          "description": "Fecha de nacimiento del nuevo miembro (YYYY-MM-DD)."
+        },
+        "profile_id": {
+          "name": "Espacio de perfil",
+          "description": "Espacio (0 = automático, 1-16; se pueden reutilizar los de origen)."
+        },
+        "delete_sources": {
+          "name": "Eliminar miembros de origen",
+          "description": "Elimina los perfiles de origen tras fusionar (por defecto true)."
+        },
+        "pin": {
+          "name": "PIN",
+          "description": "PIN requerido si la protección PIN está activada."
+        },
+        "mac": {
+          "name": "Dirección MAC de la báscula",
+          "description": "Dirección MAC opcional si hay varias básculas configuradas."
+        }
+      }
+    },
+    "cloud_sync": {
+      "name": "Sincronizar con Xiaomi Cloud",
+      "description": "Sincroniza miembros y pesadas con Mi Home Cloud en ambas direcciones (requiere autorización en la nube).",
+      "fields": {
+        "direction": {
+          "name": "Dirección de sincronización",
+          "description": "both, mi_to_ha (Mi Home a HA) o ha_to_mi (HA a Mi Home)."
+        },
+        "write_mode": {
+          "name": "Modo de escritura",
+          "description": "merge (añadir registros faltantes) u overwrite (reemplazar registros destino)."
+        },
+        "member": {
+          "name": "Miembro HA específico (opcional)",
+          "description": "Limita la sincronización a este miembro."
+        },
+        "pin": {
+          "name": "PIN",
+          "description": "PIN requerido si la protección PIN está activada."
+        },
+        "mac": {
+          "name": "Dirección MAC de la báscula",
+          "description": "Dirección MAC opcional si hay varias básculas configuradas."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "weight": {
+        "name": "Peso"
+      },
+      "live_weight": {
+        "name": "Peso en vivo"
+      },
+      "measure_status": {
+        "name": "Estado de medición",
+        "state": {
+          "prepare": "Preparación",
+          "measuring": "Midiendo",
+          "locked": "Bloqueado",
+          "heart_rate": "Frecuencia cardíaca",
+          "overweight": "Sobrepeso",
+          "timeout": "Tiempo agotado",
+          "small_object": "Objeto pequeño",
+          "passive_only": "Solo BLE pasivo",
+          "released_for_mi_home": "Liberado para Mi Home"
+        }
+      },
+      "last_person": {
+        "name": "Última persona"
+      },
+      "weigh_in_log": {
+        "name": "Registro de pesadas"
+      },
+      "guest_weight": {
+        "name": "Peso de invitado"
+      },
+      "small_object_weight": {
+        "name": "Peso de objeto pequeño"
+      },
+      "pet_weight": {
+        "name": "Peso con mascota"
+      },
+      "baby_weight": {
+        "name": "Peso con bebé"
+      },
+      "balance_duration": {
+        "name": "Duración de equilibrio"
+      },
+      "heart_rate": {
+        "name": "Frecuencia cardíaca"
+      },
+      "impedance_low": {
+        "name": "Impedancia (50 kHz)"
+      },
+      "impedance_high": {
+        "name": "Impedancia (250 kHz)"
+      },
+      "battery_status": {
+        "name": "Estado de la batería",
+        "state": {
+          "full": "Completa",
+          "low": "Baja",
+          "empty": "Vacía"
+        }
+      },
+      "offline_records_count": {
+        "name": "Registros sin conexión"
+      },
+      "signal_strength": {
+        "name": "Intensidad de señal"
+      },
+      "bmi": {
+        "name": "IMC"
+      },
+      "body_fat": {
+        "name": "Grasa corporal"
+      },
+      "muscle_mass": {
+        "name": "Masa muscular"
+      },
+      "water": {
+        "name": "Agua"
+      },
+      "bone_mass": {
+        "name": "Masa ósea"
+      },
+      "bmr": {
+        "name": "Tasa metabólica basal"
+      },
+      "visceral_fat": {
+        "name": "Grasa visceral"
+      },
+      "protein": {
+        "name": "Proteína"
+      },
+      "lean_body_mass": {
+        "name": "Masa corporal magra"
+      },
+      "ideal_weight": {
+        "name": "Peso ideal"
+      },
+      "metabolic_age": {
+        "name": "Edad metabólica"
+      },
+      "body_score": {
+        "name": "Puntuación corporal"
+      },
+      "body_type": {
+        "name": "Tipo de cuerpo",
+        "state": {
+          "lean": "Delgado",
+          "underweight": "Bajo peso",
+          "invisibly_obese": "Grasa oculta",
+          "slim_muscular": "Musculoso delgado",
+          "slim": "Esbelto",
+          "fit": "En forma",
+          "muscular": "Musculoso",
+          "overweight": "Sobrepeso",
+          "athletic": "Atlético",
+          "obese": "Obeso"
+        }
+      },
+      "weight_change": {
+        "name": "Cambio de peso"
+      },
+      "body_fat_change": {
+        "name": "Cambio de grasa corporal"
+      },
+      "weight_7d_avg": {
+        "name": "Peso medio de 7 días"
+      },
+      "weight_30d_change": {
+        "name": "Cambio de peso en 30 días"
+      },
+      "trend_direction": {
+        "name": "Tendencia de peso",
+        "state": {
+          "up": "Subiendo",
+          "down": "Bajando",
+          "stable": "Estable"
+        }
+      },
+      "weight_control": {
+        "name": "Control de peso"
+      },
+      "fat_control": {
+        "name": "Control de grasa"
+      },
+      "muscle_control": {
+        "name": "Control muscular"
+      },
+      "last_weigh_in": {
+        "name": "Última pesada"
+      },
+      "summary": {
+        "name": "Resumen"
+      }
+    },
+    "binary_sensor": {
+      "stabilized": {
+        "name": "Estabilizado"
+      }
+    },
+    "select": {
+      "scale_unit": {
+        "name": "Unidad de visualización",
+        "state": {
+          "kg": "kg",
+          "lb": "lb",
+          "jin": "Jin"
+        }
+      },
+      "work_mode": {
+        "name": "Modo de trabajo",
+        "state": {
+          "regular": "Normal",
+          "baby": "Bebé",
+          "balance": "Equilibrio",
+          "visitor": "Visitante",
+          "once": "Una vez",
+          "pet_hold": "Mascota"
+        }
+      }
+    },
+    "switch": {
+      "heart_rate_switch": {
+        "name": "Medición de frecuencia cardíaca"
+      },
+      "fast_reconnection": {
+        "name": "Reconexión rápida"
+      },
+      "active_gatt": {
+        "name": "GATT activo"
+      }
+    },
+    "button": {
+      "release_bluetooth": {
+        "name": "Liberar Bluetooth (5 min)"
+      },
+      "cloud_sync": {
+        "name": "Sincronizar Xiaomi Cloud"
+      }
+    }
+  }
+}

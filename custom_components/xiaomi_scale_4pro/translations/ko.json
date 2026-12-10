@@ -54,7 +54,7 @@
           "data": {
             "name": "이름",
             "height": "신장 (cm)",
-            "age": "나이",
+            "birthdate": "생년월일",
             "sex": "성별",
             "profile_id": "체중계 프로필 ID (0 = 자동)",
             "reference_weight": "기준 체중 (kg, 0 = 자동)",
@@ -67,7 +67,7 @@
           "data": {
             "name": "이름",
             "height": "신장 (cm)",
-            "age": "나이",
+            "birthdate": "생년월일",
             "sex": "성별",
             "profile_id": "체중계 프로필 ID (0 = 자동)",
             "reference_weight": "기준 체중 (kg, 0 = 자동)",
@@ -78,6 +78,9 @@
       "abort": {
         "max_members_reached": "구성원 한도(16)에 도달했습니다.",
         "reconfigure_successful": "수정되었습니다."
+      },
+      "error": {
+        "profile_id_taken": "이 프로필 슬롯은 이미 사용 중입니다."
       }
     }
   },
@@ -92,7 +95,9 @@
           "cloud_bind": "클라우드 사용자 연결",
           "cloud_sync_menu": "클라우드 동기화",
           "cloud_auth": "클라우드 QR 인증",
-          "cloud_disable": "클라우드 동기화 끄기"
+          "cloud_disable": "클라우드 동기화 끄기",
+          "pin_settings": "PIN 보호",
+          "cloud_credentials": "BLE 자격 증명 가져오기"
         }
       },
       "settings": {
@@ -149,6 +154,22 @@
       },
       "cloud_disable": {
         "title": "클라우드 동기화 비활성화됨"
+      },
+      "pin_settings": {
+        "title": "PIN 보호",
+        "description": "패널과 서비스의 수정 작업에 PIN을 요구합니다.",
+        "data": {
+          "pin_enabled": "PIN 보호 활성화",
+          "pin": "PIN (빈 칸이면 유지)"
+        }
+      },
+      "cloud_credentials": {
+        "title": "BLE 자격 증명 가져오기",
+        "description": "Xiaomi 클라우드에서 가져온 본 체중계 정보:\n\n- BLE 토큰: {token_hint}\n- Beaconkey: {beaconkey_hint}\n\n저장할 자격 증명을 선택하세요 (현재 값을 덮어씁니다).",
+        "data": {
+          "use_token": "BLE 토큰 저장",
+          "use_beaconkey": "Beaconkey 저장"
+        }
       }
     },
     "progress": {
@@ -163,70 +184,421 @@
       "cloud_slot_stale": "연결된 클라우드 슬롯이 없습니다. 다시 조회 후 연결하세요.",
       "cloud_bind_conflict": "중복 연결입니다.",
       "cloud_no_selection": "하나 이상 선택하세요.",
-      "cloud_sync_failed": "동기화 실패."
+      "cloud_sync_failed": "동기화 실패.",
+      "pin_required": "먼저 PIN을 설정하거나 기존 PIN을 유지하세요.",
+      "pin_invalid": "PIN은 4-32자여야 합니다.",
+      "credentials_not_found": "Xiaomi 클라우드에서 본 체중계의 BLE 자격 증명을 반환하지 않았습니다."
     },
     "abort": {
       "cloud_qr_timeout": "QR 시간 초과.",
       "not_loaded": "통합이 로드되지 않았습니다."
     }
   },
+  "services": {
+    "assign_record": {
+      "name": "측정 기록 할당",
+      "description": "로그의 측정을 가족 구성원 또는 게스트에게 수동으로 할당합니다.",
+      "fields": {
+        "target": {
+          "name": "대상",
+          "description": "구성원 이름, member_id 또는 \"guest\"."
+        },
+        "log_id": {
+          "name": "로그 ID",
+          "description": "sensor.weigh_in_log 속성의 log_id (생략 시 가장 최근 측정)."
+        },
+        "log_ids": {
+          "name": "로그 ID 목록 (일괄)",
+          "description": "일괄 할당용 log_id 목록 (log_id보다 우선)."
+        },
+        "pin": {
+          "name": "PIN",
+          "description": "PIN 보호가 활성화된 경우 필수."
+        },
+        "mac": {
+          "name": "체중계 MAC 주소",
+          "description": "체중계가 여러 대이면 선택적으로 지정합니다."
+        }
+      }
+    },
+    "get_history": {
+      "name": "구성원 측정 기록 조회",
+      "description": "가족 구성원의 현재 상태, 추세, 기록을 반환합니다.",
+      "fields": {
+        "member": {
+          "name": "가족 구성원",
+          "description": "구성원 이름 또는 member_id."
+        },
+        "start_time": {
+          "name": "시작 타임스탬프",
+          "description": "이 시간 이후 기록을 반환합니다."
+        },
+        "end_time": {
+          "name": "종료 타임스탬프",
+          "description": "이 시간 이전 기록을 반환합니다."
+        },
+        "index": {
+          "name": "기록 인덱스 (0 = 최신)",
+          "description": "최신순 인덱스로 기록 1건을 반환합니다."
+        },
+        "limit": {
+          "name": "최대 기록 수",
+          "description": "반환할 기록의 최대 개수."
+        },
+        "format": {
+          "name": "출력 형식",
+          "description": "json은 구조화 데이터, csv는 CSV 텍스트를 반환합니다."
+        },
+        "mac": {
+          "name": "체중계 MAC 주소",
+          "description": "체중계가 여러 대이면 선택적으로 지정합니다."
+        }
+      }
+    },
+    "get_logcat": {
+      "name": "통합 측정 로그 조회",
+      "description": "필터와 페이지네이션으로 전체 구성원/게스트 로그를 반환합니다.",
+      "fields": {
+        "member": {
+          "name": "구성원",
+          "description": "이름/member_id, \"guest\", \"small_object\", 생략 시 전체."
+        },
+        "ambiguous_only": {
+          "name": "애매한 항목만",
+          "description": "식별이 애매한 항목만 반환."
+        },
+        "start_time": {
+          "name": "시작 타임스탬프",
+          "description": "이 시간 이후 기록."
+        },
+        "end_time": {
+          "name": "종료 타임스탬프",
+          "description": "이 시간 이전 기록."
+        },
+        "offset": {
+          "name": "오프셋",
+          "description": "페이지 오프셋 (최신순)."
+        },
+        "limit": {
+          "name": "최대 항목 수",
+          "description": "최대 반환 개수 (최대 500)."
+        },
+        "mac": {
+          "name": "체중계 MAC 주소",
+          "description": "체중계가 여러 대이면 선택적으로 지정합니다."
+        }
+      }
+    },
+    "delete_record": {
+      "name": "측정 기록 삭제",
+      "description": "log_id, 또는 구성원과 타임스탬프로 로그와 소유자 기록에서 측정 1건을 삭제합니다.",
+      "fields": {
+        "log_id": {
+          "name": "로그 ID",
+          "description": "sensor.weigh_in_log 속성의 log_id."
+        },
+        "member": {
+          "name": "구성원",
+          "description": "구성원 이름 또는 member_id (log_id 생략 시 timestamp와 함께 필요)."
+        },
+        "timestamp": {
+          "name": "타임스탬프",
+          "description": "측정의 Unix 타임스탬프 (log_id 생략 시 member와 함께 필요)."
+        },
+        "pin": {
+          "name": "PIN",
+          "description": "PIN 보호가 활성화된 경우 필수."
+        },
+        "mac": {
+          "name": "체중계 MAC 주소",
+          "description": "체중계가 여러 대이면 선택적으로 지정합니다."
+        }
+      }
+    },
+    "clear_history": {
+      "name": "측정 기록 지우기",
+      "description": "구성원(또는 게스트)의 저장된 측정을 모두 영구 삭제합니다.",
+      "fields": {
+        "member": {
+          "name": "구성원",
+          "description": "구성원 이름 또는 member_id. 게스트 로그는 \"guest\"를 지정."
+        },
+        "pin": {
+          "name": "PIN",
+          "description": "PIN 보호가 활성화된 경우 필수."
+        },
+        "mac": {
+          "name": "체중계 MAC 주소",
+          "description": "체중계가 여러 대이면 선택적으로 지정합니다."
+        }
+      }
+    },
+    "merge_members": {
+      "name": "구성원 병합",
+      "description": "두 명 이상의 구성원 기록을 새 구성원으로 병합하고 원본 구성원을 삭제합니다.",
+      "fields": {
+        "sources": {
+          "name": "원본 구성원",
+          "description": "병합할 이름 또는 member_id (최소 2개)."
+        },
+        "name": {
+          "name": "새 구성원 이름",
+          "description": "병합된 구성원의 표시 이름 (기존 이름과 중복 가능)."
+        },
+        "height": {
+          "name": "키 (cm)",
+          "description": "새 구성원의 키."
+        },
+        "sex": {
+          "name": "성별",
+          "description": "새 구성원의 성별."
+        },
+        "birthdate": {
+          "name": "생년월일",
+          "description": "새 구성원의 생년월일 (YYYY-MM-DD)."
+        },
+        "profile_id": {
+          "name": "프로필 슬롯",
+          "description": "슬롯 (0 = 자동, 1-16; 병합 원본 슬롯 재사용 가능)."
+        },
+        "delete_sources": {
+          "name": "원본 구성원 삭제",
+          "description": "병합 후 원본 삭제 (기본값 true)."
+        },
+        "pin": {
+          "name": "PIN",
+          "description": "PIN 보호가 활성화된 경우 필수."
+        },
+        "mac": {
+          "name": "체중계 MAC 주소",
+          "description": "체중계가 여러 대이면 선택적으로 지정합니다."
+        }
+      }
+    },
+    "cloud_sync": {
+      "name": "Xiaomi 클라우드 동기화",
+      "description": "구성원과 측정 기록을 Mi Home 클라우드와 양방향 동기화합니다 (클라우드 인증 필요).",
+      "fields": {
+        "direction": {
+          "name": "동기화 방향",
+          "description": "both, mi_to_ha (Mi Home → HA), ha_to_mi (HA → Mi Home)."
+        },
+        "write_mode": {
+          "name": "쓰기 모드",
+          "description": "merge (누락 기록 추가) 또는 overwrite (대체)."
+        },
+        "member": {
+          "name": "특정 HA 구성원 (선택)",
+          "description": "이 구성원만 동기화합니다."
+        },
+        "pin": {
+          "name": "PIN",
+          "description": "PIN 보호가 활성화된 경우 필수."
+        },
+        "mac": {
+          "name": "체중계 MAC 주소",
+          "description": "체중계가 여러 대이면 선택적으로 지정합니다."
+        }
+      }
+    }
+  },
   "entity": {
     "sensor": {
-      "weight": { "name": "체중" },
-      "live_weight": { "name": "실시간 체중" },
-      "measure_status": { "name": "측정 상태" },
-      "last_person": { "name": "최근 사용자" },
-      "weigh_in_log": { "name": "측정 로그" },
-      "guest_weight": { "name": "게스트 체중" },
-      "small_object_weight": { "name": "소형 물체 무게" },
-      "pet_weight": { "name": "반려동물 체중" },
-      "baby_weight": { "name": "아기 체중" },
-      "balance_duration": { "name": "균형 시간" },
-      "heart_rate": { "name": "심박수" },
-      "impedance_low": { "name": "저주파 임피던스 (50 kHz)" },
-      "impedance_high": { "name": "고주파 임피던스 (250 kHz)" },
-      "battery_status": { "name": "배터리 상태" },
-      "offline_records_count": { "name": "오프라인 기록 수" },
-      "signal_strength": { "name": "신호 강도" },
-      "bmi": { "name": "BMI" },
-      "body_fat": { "name": "체지방률" },
-      "muscle_mass": { "name": "근육량" },
-      "water": { "name": "체수분" },
-      "bone_mass": { "name": "골량" },
-      "bmr": { "name": "기초대사량" },
-      "visceral_fat": { "name": "내장지방" },
-      "protein": { "name": "단백질" },
-      "lean_body_mass": { "name": "제지방량" },
-      "ideal_weight": { "name": "표준 체중" },
-      "metabolic_age": { "name": "신체 나이" },
-      "body_score": { "name": "신체 점수" },
-      "body_type": { "name": "체형" },
-      "weight_change": { "name": "체중 변화" },
-      "body_fat_change": { "name": "체지방 변화" },
-      "weight_7d_avg": { "name": "7일 평균" },
-      "weight_30d_change": { "name": "30일 변화" },
-      "trend_direction": { "name": "체중 추세" },
-      "weight_control": { "name": "체중 조절" },
-      "fat_control": { "name": "지방 조절" },
-      "muscle_control": { "name": "근육 조절" },
-      "last_weigh_in": { "name": "최근 측정 시각" },
-      "summary": { "name": "요약" }
+      "weight": {
+        "name": "체중"
+      },
+      "live_weight": {
+        "name": "실시간 체중"
+      },
+      "measure_status": {
+        "name": "측정 상태",
+        "state": {
+          "prepare": "준비 중",
+          "measuring": "측정 중",
+          "locked": "잠금",
+          "heart_rate": "심박수 측정",
+          "overweight": "과체중",
+          "timeout": "시간 초과",
+          "small_object": "작은 물체",
+          "passive_only": "수동 BLE 전용",
+          "released_for_mi_home": "Mi Home에 양보됨"
+        }
+      },
+      "last_person": {
+        "name": "최근 사용자"
+      },
+      "weigh_in_log": {
+        "name": "측정 로그"
+      },
+      "guest_weight": {
+        "name": "게스트 체중"
+      },
+      "small_object_weight": {
+        "name": "소형 물체 무게"
+      },
+      "pet_weight": {
+        "name": "반려동물 체중"
+      },
+      "baby_weight": {
+        "name": "아기 체중"
+      },
+      "balance_duration": {
+        "name": "균형 시간"
+      },
+      "heart_rate": {
+        "name": "심박수"
+      },
+      "impedance_low": {
+        "name": "저주파 임피던스 (50 kHz)"
+      },
+      "impedance_high": {
+        "name": "고주파 임피던스 (250 kHz)"
+      },
+      "battery_status": {
+        "name": "배터리 상태",
+        "state": {
+          "full": "충분함",
+          "low": "낮음",
+          "empty": "방전"
+        }
+      },
+      "offline_records_count": {
+        "name": "오프라인 기록 수"
+      },
+      "signal_strength": {
+        "name": "신호 강도"
+      },
+      "bmi": {
+        "name": "BMI"
+      },
+      "body_fat": {
+        "name": "체지방률"
+      },
+      "muscle_mass": {
+        "name": "근육량"
+      },
+      "water": {
+        "name": "체수분"
+      },
+      "bone_mass": {
+        "name": "골량"
+      },
+      "bmr": {
+        "name": "기초대사량"
+      },
+      "visceral_fat": {
+        "name": "내장지방"
+      },
+      "protein": {
+        "name": "단백질"
+      },
+      "lean_body_mass": {
+        "name": "제지방량"
+      },
+      "ideal_weight": {
+        "name": "표준 체중"
+      },
+      "metabolic_age": {
+        "name": "신체 나이"
+      },
+      "body_score": {
+        "name": "신체 점수"
+      },
+      "body_type": {
+        "name": "체형",
+        "state": {
+          "lean": "마름",
+          "underweight": "저체중",
+          "invisibly_obese": "숨은 비만",
+          "slim_muscular": "호리호리한 근육질",
+          "slim": "호리호리",
+          "fit": "표준",
+          "muscular": "근육질",
+          "overweight": "과체중",
+          "athletic": "운동형",
+          "obese": "비만"
+        }
+      },
+      "weight_change": {
+        "name": "체중 변화"
+      },
+      "body_fat_change": {
+        "name": "체지방 변화"
+      },
+      "weight_7d_avg": {
+        "name": "7일 평균"
+      },
+      "weight_30d_change": {
+        "name": "30일 변화"
+      },
+      "trend_direction": {
+        "name": "체중 추세",
+        "state": {
+          "up": "상승",
+          "down": "하강",
+          "stable": "안정"
+        }
+      },
+      "weight_control": {
+        "name": "체중 조절"
+      },
+      "fat_control": {
+        "name": "지방 조절"
+      },
+      "muscle_control": {
+        "name": "근육 조절"
+      },
+      "last_weigh_in": {
+        "name": "최근 측정 시각"
+      },
+      "summary": {
+        "name": "요약"
+      }
     },
     "binary_sensor": {
-      "stabilized": { "name": "측정 완료" }
+      "stabilized": {
+        "name": "측정 완료"
+      }
     },
     "select": {
-      "scale_unit": { "name": "표시 단위" },
-      "work_mode": { "name": "작동 모드" }
+      "scale_unit": {
+        "name": "표시 단위",
+        "state": {
+          "kg": "kg",
+          "lb": "lb",
+          "jin": "진"
+        }
+      },
+      "work_mode": {
+        "name": "작동 모드",
+        "state": {
+          "regular": "일반",
+          "baby": "아기",
+          "balance": "균형",
+          "visitor": "방문객",
+          "once": "1회",
+          "pet_hold": "반려동물"
+        }
+      }
     },
     "switch": {
-      "heart_rate_switch": { "name": "심박 측정" },
-      "fast_reconnection": { "name": "빠른 재연결" },
-      "active_gatt": { "name": "활성 GATT" }
+      "heart_rate_switch": {
+        "name": "심박 측정"
+      },
+      "fast_reconnection": {
+        "name": "빠른 재연결"
+      },
+      "active_gatt": {
+        "name": "활성 GATT"
+      }
     },
     "button": {
-      "release_bluetooth": { "name": "블루투스 해제 (5분)" },
-      "cloud_sync": { "name": "샤오미 클라우드 동기화" }
+      "release_bluetooth": {
+        "name": "블루투스 해제 (5분)"
+      },
+      "cloud_sync": {
+        "name": "샤오미 클라우드 동기화"
+      }
     }
   }
 }

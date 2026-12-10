@@ -2,25 +2,24 @@
 
 from __future__ import annotations
 
-from typing import Any
-
-import voluptuous as vol
-
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 
-from .const import (
-    CLOUD_SYNC_MERGE,
-    CLOUD_SYNC_OVERWRITE,
-    CONF_MEMBER_NAME,
-    CONF_MEMBERS,
-    DOMAIN,
-    SUBENTRY_TYPE_MEMBER,
-)
+from .const import CONF_MEMBER_NAME, CONF_MEMBERS, DOMAIN, SUBENTRY_TYPE_MEMBER
 from .coordinator import Scale4ProCoordinator
+from .panel_api import async_register_panel_api, schedule_panel_registration
+from .services import (
+    SERVICE_ASSIGN_RECORD,
+    SERVICE_CLEAR_HISTORY,
+    SERVICE_CLOUD_SYNC,
+    SERVICE_DELETE_RECORD,
+    SERVICE_GET_HISTORY,
+    SERVICE_GET_LOGCAT,
+    SERVICE_MERGE_MEMBERS,
+    register_services,
+)
 
 PLATFORMS: list[Platform] = [
     Platform.SENSOR,
@@ -29,122 +28,6 @@ PLATFORMS: list[Platform] = [
     Platform.SWITCH,
     Platform.BUTTON,
 ]
-
-SERVICE_ASSIGN_RECORD = "assign_record"
-SERVICE_ASSIGN_SCHEMA = vol.Schema(
-    {
-        vol.Required("target"): str,
-        vol.Optional("log_id"): vol.Coerce(int),
-        vol.Optional("mac"): str,
-    }
-)
-
-SERVICE_GET_HISTORY = "get_history"
-SERVICE_GET_HISTORY_SCHEMA = vol.Schema(
-    {
-        vol.Required("member"): str,
-        vol.Optional("start_time"): vol.Coerce(int),
-        vol.Optional("end_time"): vol.Coerce(int),
-        vol.Optional("index"): vol.Coerce(int),
-        vol.Optional("limit", default=20): vol.Coerce(int),
-        vol.Optional("mac"): str,
-    }
-)
-
-SERVICE_CLOUD_SYNC = "cloud_sync"
-SERVICE_CLOUD_SYNC_SCHEMA = vol.Schema(
-    {
-        vol.Optional("direction", default="both"): vol.In(["mi_to_ha", "ha_to_mi", "both"]),
-        vol.Optional("write_mode", default=CLOUD_SYNC_MERGE): vol.In(
-            [CLOUD_SYNC_MERGE, CLOUD_SYNC_OVERWRITE]
-        ),
-        vol.Optional("member"): str,
-        vol.Optional("mac"): str,
-    }
-)
-
-
-def _pick_coordinator(hass: HomeAssistant, mac: str | None) -> Scale4ProCoordinator:
-    coordinators: dict[str, Scale4ProCoordinator] = hass.data.get(DOMAIN, {})
-    if not coordinators:
-        raise HomeAssistantError("No Xiaomi Scale 4 Pro devices configured.")
-    if mac:
-        norm = mac.strip().upper().replace("-", ":")
-        for coord in coordinators.values():
-            if coord.mac == norm:
-                return coord
-        raise HomeAssistantError(f"Scale with MAC {mac} not found.")
-    return next(iter(coordinators.values()))
-
-
-def _register_services(hass: HomeAssistant) -> None:
-    if not hass.services.has_service(DOMAIN, SERVICE_ASSIGN_RECORD):
-
-        async def _handle_assign_record(call: ServiceCall) -> None:
-            chosen = _pick_coordinator(hass, call.data.get("mac"))
-            log_id: int | None = call.data.get("log_id")
-            try:
-                result = await chosen.async_assign_record(
-                    target=call.data["target"], log_id=log_id
-                )
-            except ValueError as err:
-                raise HomeAssistantError(str(err)) from err
-            if result is None:
-                raise HomeAssistantError(
-                    f"Weigh-in log entry {log_id or '(latest)'} not found."
-                )
-
-        hass.services.async_register(
-            DOMAIN,
-            SERVICE_ASSIGN_RECORD,
-            _handle_assign_record,
-            schema=SERVICE_ASSIGN_SCHEMA,
-        )
-
-    if not hass.services.has_service(DOMAIN, SERVICE_GET_HISTORY):
-
-        async def _handle_get_history(call: ServiceCall) -> dict[str, Any]:
-            chosen = _pick_coordinator(hass, call.data.get("mac"))
-            try:
-                return chosen.query_member_history(
-                    member=call.data["member"],
-                    start_time=call.data.get("start_time"),
-                    end_time=call.data.get("end_time"),
-                    index=call.data.get("index"),
-                    limit=call.data.get("limit", 20),
-                )
-            except ValueError as err:
-                raise HomeAssistantError(str(err)) from err
-
-        hass.services.async_register(
-            DOMAIN,
-            SERVICE_GET_HISTORY,
-            _handle_get_history,
-            schema=SERVICE_GET_HISTORY_SCHEMA,
-            supports_response=SupportsResponse.ONLY,
-        )
-
-    if not hass.services.has_service(DOMAIN, SERVICE_CLOUD_SYNC):
-
-        async def _handle_cloud_sync(call: ServiceCall) -> dict[str, Any]:
-            chosen = _pick_coordinator(hass, call.data.get("mac"))
-            try:
-                return await chosen.async_cloud_sync(
-                    direction=call.data.get("direction", "both"),
-                    write_mode=call.data.get("write_mode", CLOUD_SYNC_MERGE),
-                    member_target=call.data.get("member"),
-                )
-            except Exception as err:
-                raise HomeAssistantError(str(err)) from err
-
-        hass.services.async_register(
-            DOMAIN,
-            SERVICE_CLOUD_SYNC,
-            _handle_cloud_sync,
-            schema=SERVICE_CLOUD_SYNC_SCHEMA,
-            supports_response=SupportsResponse.OPTIONAL,
-        )
-
 
 async def _async_migrate_legacy_members_to_subentries(
     hass: HomeAssistant, entry: ConfigEntry
@@ -229,7 +112,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         if not any(uid.startswith(p) for p in valid_member_prefixes):
             ent_reg.async_remove(ent.entity_id)
 
-    _register_services(hass)
+    register_services(hass)
+    async_register_panel_api(hass)
+    schedule_panel_registration(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     coordinator.async_start()
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
@@ -261,7 +146,15 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if unload_ok:
         hass.data[DOMAIN].pop(entry.entry_id, None)
         if not hass.data[DOMAIN]:
-            for svc in (SERVICE_ASSIGN_RECORD, SERVICE_GET_HISTORY, SERVICE_CLOUD_SYNC):
+            for svc in (
+                SERVICE_ASSIGN_RECORD,
+                SERVICE_GET_HISTORY,
+                SERVICE_GET_LOGCAT,
+                SERVICE_DELETE_RECORD,
+                SERVICE_CLEAR_HISTORY,
+                SERVICE_MERGE_MEMBERS,
+                SERVICE_CLOUD_SYNC,
+            ):
                 if hass.services.has_service(DOMAIN, svc):
                     hass.services.async_remove(DOMAIN, svc)
     return unload_ok

@@ -371,29 +371,35 @@ class Scale4ProSession:
         if (ok := await asyncio.wait_for(q.get(), timeout)) != RCV_OK:
             raise TimeoutError(f"Expected RCV_OK on 0x1A, got {ok.hex()}")
 
-    async def read_device_info(
-        self, timeout: float = 4.0
-    ) -> tuple[str | None, str | None]:
-        """Read firmware version (siid=1, piid=4) and serial number (siid=1, piid=5)."""
+    async def _get_properties(
+        self, props: list[tuple[int, int]], timeout: float = 4.0
+    ) -> ScaleGattEvent | None:
+        """Send OP_GET_PROP for (siid, piid) pairs and await the prop_reply."""
         tid = self._next_tid()
-        await self.send(
-            build_get_properties(
-                tid,
-                [
-                    (SIID_DEVICE_INFO, PIID_FIRMWARE_VERSION),
-                    (SIID_DEVICE_INFO, PIID_SERIAL_NUMBER),
-                ],
-            ),
-            timeout=timeout,
-        )
+        await self.send(build_get_properties(tid, props), timeout=timeout)
         deadline = asyncio.get_running_loop().time() + timeout
         while True:
             event = await self._read_event(deadline)
             if event is None:
-                return None, None
+                return None
             if event.type == "prop_reply":
-                return event.sw_version, event.serial_number
+                return event
             self._pending.append(event)
+
+    async def read_device_info(
+        self, timeout: float = 4.0
+    ) -> tuple[str | None, str | None]:
+        """Read firmware version (siid=1, piid=4) and serial number (siid=1, piid=5)."""
+        event = await self._get_properties(
+            [
+                (SIID_DEVICE_INFO, PIID_FIRMWARE_VERSION),
+                (SIID_DEVICE_INFO, PIID_SERIAL_NUMBER),
+            ],
+            timeout=timeout,
+        )
+        if event is None:
+            return None, None
+        return event.sw_version, event.serial_number
 
     async def _set_property(
         self, siid: int, piid: int, type_: int, value: Any, timeout: float = 4.0
@@ -445,56 +451,31 @@ class Scale4ProSession:
 
     async def read_battery(self, timeout: float = 4.0) -> int | None:
         """Read 4 Pro battery status enum (0=Full, 1=Low, 2=Empty; siid=13, piid=10)."""
-        tid = self._next_tid()
-        await self.send(
-            build_get_properties(tid, [(SIID_DEVICE_CONTROL, PIID_BATTERY)]),
-            timeout=timeout,
+        event = await self._get_properties(
+            [(SIID_DEVICE_CONTROL, PIID_BATTERY)], timeout=timeout
         )
-        deadline = asyncio.get_running_loop().time() + timeout
-        while True:
-            event = await self._read_event(deadline)
-            if event is None:
-                return None
-            if event.type == "prop_reply":
-                if event.battery_status is None and event.miot:
-                    _LOGGER.debug(
-                        "read_battery returned no value (props=%s)",
-                        event.miot.properties,
-                    )
-                return event.battery_status
-            self._pending.append(event)
+        if event is None:
+            return None
+        if event.battery_status is None and event.miot:
+            _LOGGER.debug(
+                "read_battery returned no value (props=%s)",
+                event.miot.properties,
+            )
+        return event.battery_status
 
     async def read_unit(self, timeout: float = 4.0) -> int | None:
         """Read current display unit (1=kg, 2=lb, 3=jin; siid=2, piid=1)."""
-        tid = self._next_tid()
-        await self.send(
-            build_get_properties(tid, [(SIID_SCALE_SETTINGS, PIID_UNIT)]),
-            timeout=timeout,
+        event = await self._get_properties(
+            [(SIID_SCALE_SETTINGS, PIID_UNIT)], timeout=timeout
         )
-        deadline = asyncio.get_running_loop().time() + timeout
-        while True:
-            event = await self._read_event(deadline)
-            if event is None:
-                return None
-            if event.type == "prop_reply":
-                return event.unit_code
-            self._pending.append(event)
+        return event.unit_code if event is not None else None
 
     async def read_work_mode(self, timeout: float = 4.0) -> int | None:
         """Read current work mode (0=regular, 1=baby, ...; siid=10, piid=1)."""
-        tid = self._next_tid()
-        await self.send(
-            build_get_properties(tid, [(SIID_SPECIAL_MODE, PIID_WORK_MODE)]),
-            timeout=timeout,
+        event = await self._get_properties(
+            [(SIID_SPECIAL_MODE, PIID_WORK_MODE)], timeout=timeout
         )
-        deadline = asyncio.get_running_loop().time() + timeout
-        while True:
-            event = await self._read_event(deadline)
-            if event is None:
-                return None
-            if event.type == "prop_reply":
-                return event.work_mode_code
-            self._pending.append(event)
+        return event.work_mode_code if event is not None else None
 
     async def reply_offline_idxs(self, idxs: list[int], timeout: float = 5.0) -> None:
         """Acknowledge/delete specific offline record indices (siid=9, aiid=2, piid=2)."""

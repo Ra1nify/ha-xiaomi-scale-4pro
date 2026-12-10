@@ -15,7 +15,8 @@ CONF_BINDKEY = "bindkey"
 CONF_BLE_TOKEN = "ble_token"
 CONF_ENABLE_GATT = "enable_gatt"
 CONF_HEIGHT = "height"
-CONF_AGE = "age"
+CONF_AGE = "age"  # legacy storage key, migrated to CONF_BIRTHDATE on read
+CONF_BIRTHDATE = "birthdate"
 CONF_SEX = "sex"
 CONF_PROFILE_ID = "profile_id"
 CONF_MEMBERS = "members"
@@ -35,10 +36,16 @@ DEFAULT_PROFILE_ID = 0
 DEFAULT_ENABLE_GATT = True
 DEFAULT_MEMBER_NAME = "Primary"
 MAX_MEMBERS = 16
+MAX_SCALE_SLOTS = 16  # scale-side profile slots are numbered 1..16 (0 = auto)
 MAX_MIHOME_MEMBERS = 6
 OFFLINE_CLEANUP_THRESHOLD = 160
 OFFLINE_CLEANUP_BATCH = 8
 SUBENTRY_TYPE_MEMBER = "member"
+
+CONF_PIN_ENABLED = "pin_enabled"
+CONF_PIN_HASH = "pin_hash"
+CONF_PIN_SALT = "pin_salt"
+PIN_TOKEN_TTL_SECONDS = 300
 
 CONF_CLOUD_ENABLED = "cloud_enabled"
 CONF_CLOUD_USER_ID = "cloud_user_id"

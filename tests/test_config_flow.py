@@ -92,8 +92,11 @@ class _Flow(config_flow.Scale4ProOptionsFlow):
 
 def _make_flow(monkeypatch):
     backend = _FakeQrBackend()
-    monkeypatch.setattr(config_flow, "start_qr_login", backend.start_qr_login)
-    monkeypatch.setattr(config_flow, "poll_qr_login", backend.poll_qr_login)
+    cloud_flow = load_module("config_flow_cloud")
+    monkeypatch.setattr(config_flow, "start_qr_login", backend.start_qr_login, raising=False)
+    monkeypatch.setattr(config_flow, "poll_qr_login", backend.poll_qr_login, raising=False)
+    monkeypatch.setattr(cloud_flow, "start_qr_login", backend.start_qr_login)
+    monkeypatch.setattr(cloud_flow, "poll_qr_login", backend.poll_qr_login)
     return _Flow(ha_stubs.FakeHass(), _Entry()), backend
 
 
@@ -181,7 +184,8 @@ def test_qr_generation_failure_keeps_the_region_form(monkeypatch):
     async def boom(session):
         raise cloud.CloudAuthError("no network")
 
-    monkeypatch.setattr(config_flow, "start_qr_login", boom)
+    monkeypatch.setattr(config_flow, "start_qr_login", boom, raising=False)
+    monkeypatch.setattr(load_module("config_flow_cloud"), "start_qr_login", boom)
     flow = _Flow(ha_stubs.FakeHass(), _Entry())
 
     async def scenario():
@@ -190,6 +194,142 @@ def test_qr_generation_failure_keeps_the_region_form(monkeypatch):
         assert result["type"] == "form"
         assert result["step_id"] == "cloud_auth"
         assert result["errors"] == {"base": "cloud_auth_failed"}
+        await flow.hass.async_drain()
+
+    asyncio.run(scenario())
+
+
+def test_member_schema_uses_birthdate_and_text_boxes():
+    schema = config_flow._member_schema({"name": "Alice"})
+    keys = {getattr(k, "schema", k) for k in schema}
+    assert "birthdate" in keys
+    assert "age" not in keys
+
+    # Numeric fields must be plain text-box selectors, never sliders;
+    # profile_id is a slot dropdown instead of a number box.
+    for marker, selector in schema.items():
+        key = getattr(marker, "schema", None)
+        if key == "height":
+            assert getattr(selector.args[0], "mode", None) == "box"
+        elif key == "profile_id":
+            config = selector.args[0]
+            assert getattr(config, "mode", None) == "dropdown"
+            assert len(config.options) == 17
+
+
+def test_make_member_dict_stores_birthdate():
+    from datetime import date
+
+    made = config_flow._make_member_dict(
+        {
+            "name": "Alice",
+            "height": 165,
+            "birthdate": date(1990, 6, 15),
+            "sex": "female",
+            "profile_id": 1,
+            "reference_weight": 0,
+            "reference_impedance": 0,
+        }
+    )
+    assert made["birthdate"] == "1990-06-15"
+    assert "age" not in made
+    assert made["reference_weight"] is None
+
+    # Legacy age-only input converts to a Jan 1 birthdate.
+    legacy = config_flow._make_member_dict(
+        {"name": "Bob", "height": 180, "age": 30, "sex": "male"}
+    )
+    assert legacy["birthdate"] == f"{date.today().year - 30}-01-01"
+
+
+def test_member_schema_slot_options_label_occupancy():
+    schema = config_flow._member_schema(
+        {},
+        occupied={1: "Alice"},
+        current_slot=2,
+        current_name="Bob",
+    )
+    selector = None
+    for marker, value in schema.items():
+        if getattr(marker, "schema", None) == "profile_id":
+            selector = value
+    assert selector is not None
+    options = selector.args[0].options
+    labels = [opt.label for opt in options]
+    assert labels[0] == "0 · Automatic"
+    assert labels[1] == "1 · Alice (taken)"
+    assert labels[2] == "2 · Bob (current)"
+    assert labels[3] == "3 · (available)"
+    assert [opt.value for opt in options] == [str(i) for i in range(17)]
+
+
+def test_cloud_credentials_step_fetches_masks_and_applies(monkeypatch):
+    applied: dict = {}
+
+    async def fake_fetch():
+        return {"token": "a" * 24, "beaconkey": "b" * 32, "did": "blt.3.abc"}
+
+    async def fake_apply(token=None, beaconkey=None):
+        applied["token"] = token
+        applied["beaconkey"] = beaconkey
+        return {"applied": []}
+
+    from types import SimpleNamespace
+
+    fake_coordinator = SimpleNamespace(
+        async_fetch_scale_credentials=fake_fetch,
+        async_apply_scale_credentials=fake_apply,
+    )
+    flow, _backend = _make_flow(monkeypatch)
+    flow.hass.data = {config_flow.DOMAIN: {flow.config_entry.entry_id: fake_coordinator}}
+    flow.async_create_entry = lambda **kw: {"type": "create_entry", **kw}
+
+    async def scenario():
+        form = await flow.async_step_cloud_credentials()
+        assert form["step_id"] == "cloud_credentials"
+        hints = form["description_placeholders"]
+        assert hints["token_hint"] == "aaaa…aaaa"
+        assert "a" * 24 not in hints["token_hint"]
+
+        result = await flow.async_step_cloud_credentials(
+            {"use_token": True, "use_beaconkey": False}
+        )
+        assert result["type"] == "create_entry"
+        assert applied == {"token": "a" * 24, "beaconkey": None}
+        await flow.hass.async_drain()
+
+    asyncio.run(scenario())
+
+
+def test_pin_settings_step_stores_only_digest(monkeypatch):
+    flow, _backend = _make_flow(monkeypatch)
+    flow.async_create_entry = lambda **kw: {"type": "create_entry", **kw}
+    security = load_module("security")
+
+    async def scenario():
+        form = await flow.async_step_pin_settings()
+        assert form["step_id"] == "pin_settings"
+
+        # Enabling without an existing PIN requires typing one.
+        bad = await flow.async_step_pin_settings({"pin_enabled": True, "pin": ""})
+        assert bad["errors"] == {"pin": "pin_required"}
+
+        created = await flow.async_step_pin_settings(
+            {"pin_enabled": True, "pin": "1234"}
+        )
+        data = created["data"]
+        assert data["pin_enabled"] is True
+        assert data["pin_hash"] != "1234"
+        assert security.verify_pin_record(
+            "1234", data["pin_salt"], data["pin_hash"]
+        )
+
+        # Disabling clears the stored digest.
+        cleared = await flow.async_step_pin_settings(
+            {"pin_enabled": False, "pin": ""}
+        )
+        assert cleared["data"]["pin_enabled"] is False
+        assert cleared["data"]["pin_hash"] == ""
         await flow.hass.async_drain()
 
     asyncio.run(scenario())

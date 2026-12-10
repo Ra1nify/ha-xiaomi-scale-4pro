@@ -13,7 +13,7 @@
 
 - **被动 BLE（`0xFE95`）**：解密 MiBeacon v5（`0x6E16`）广播，解析体重、心率与双频阻抗（`50 kHz` / `250 kHz`），未启用 GATT 时本地计算体脂指标。
 - **主动 BLE GATT（`0010`/`0019`、`001A`/`001B`）**：提供 `0.01 kg` 实时体重、秤端 32 字段官方体脂、只读离线回填，以及满 160 条分级清理（每次删除最旧 8 条访客记录，无访客时删最旧 8 条登记记录）。
-- **家庭成员（`ConfigSubentry`）**：默认访客模式。支持最多 16 个成员子条目与三级识别路由（秤端 `profile_id` -> 体重/阻抗二维距离 -> 访客）。
+- **家庭成员（`ConfigSubentry`）**：默认访客模式。支持最多 16 个成员子条目与三级识别路由（秤端 `profile_id` -> 基于近期记录中位数的体重/阻抗多维距离 -> 访客）。成员档案保存出生日期，年龄在本地自动换算。
 - **三阶段状态机**：按 `stage1_weight` -> `stage2_body_fat` -> `stage3_heart_rate` -> `completed` 顺序推进。
 - **趋势与流水日志**：提供较上次变化、7 天均值、30 天变化、趋势方向、称重时间戳（`last_weigh_in`）、摘要文本及全局日志（`sensor.weigh_in_log`）。
 - **硬件控制**：显示单位（`kg` / `斤` / `lb`，国行固件将 `lb` 映射为 `kg`）、工作模式、心率开关、快速回连、主动 GATT 开关及 5 分钟让出蓝牙按钮。
@@ -49,7 +49,12 @@
 ## 服务、事件与协议
 
 - `xiaomi_scale_4pro.assign_record`：将日志记录归档到指定成员或 `guest`。
-- `xiaomi_scale_4pro.get_history`：查询成员当前状态、趋势及历史记录。
+- `xiaomi_scale_4pro.get_history`：查询成员当前状态、趋势及历史记录（`format: json` / `csv` 导出）。
+- `xiaomi_scale_4pro.get_logcat`：分页查询统一称重日志（可按成员/歧义/时间筛选）。
+- `xiaomi_scale_4pro.delete_record`：按 `log_id`，或按成员 + 时间戳，删除一条称重记录。
+- `xiaomi_scale_4pro.clear_history`：永久清空某位成员的历史（或 `guest` 日志）。
+- `xiaomi_scale_4pro.merge_members`：把两名或以上成员合并为一个新成员（仅本地数据；源成员删除、云绑定清除）。
+- **数据面板**：侧边栏"体脂秤数据"面板以表格展示全部称重（按成员/歧义/时间筛选），支持行内改归属、批量归属/删除，以及带秤端槽位选择的合并向导。可选 PIN 保护（配置 → PIN 保护）会门控面板/服务修改操作，破坏性操作还需管理员权限。
 - `xiaomi_scale_4pro.cloud_sync`：执行云端同步（`both` / `mi_to_ha` / `ha_to_mi`，`merge` / `overwrite`）。
 - 事件：`xiaomi_scale_4pro_weigh_in`、`xiaomi_scale_4pro_small_object`、`xiaomi_scale_4pro_pet_weight`、`xiaomi_scale_4pro_baby_weight`、`xiaomi_scale_4pro_balance_result`。
 - [协议文档 (en-US)](PROTOCOL.md)

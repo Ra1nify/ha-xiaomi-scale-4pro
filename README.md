@@ -16,7 +16,7 @@ Home Assistant custom integration for Xiaomi Body Composition Scale 4 Pro (`xiao
 
 - **Passive BLE (`0xFE95`)**: Decrypts MiBeacon v5 (`0x6E16`) frames for weight, heart rate, and dual-frequency impedance (`50 kHz` / `250 kHz`). Computes body composition locally via BIA when GATT is disabled.
 - **Active BLE GATT (`0010`/`0019`, `001A`/`001B`)**: Provides `0.01 kg` live weight, scale-computed 32-field body composition, non-destructive offline backfill, and tiered cleanup (`>= 160` records prunes 8 oldest Guest records first, then 8 oldest registered records).
-- **Household Members (`ConfigSubentry`)**: Defaults to Guest mode. Supports up to 16 independent member subentries with 3-tier routing (scale `profile_id` -> 2D weight/impedance distance -> Guest).
+- **Household Members (`ConfigSubentry`)**: Defaults to Guest mode. Supports up to 16 independent member subentries with 3-tier routing (scale `profile_id` -> multi-dimensional weight/impedance distance over recent-record medians -> Guest). Member profiles store a birthdate (age is derived locally).
 - **Weigh-In State Machine**: Enforces `stage1_weight` -> `stage2_body_fat` -> `stage3_heart_rate` -> `completed`.
 - **Trends & Logcat**: Tracks deltas, 7-day average, 30-day change, direction, timestamp (`last_weigh_in`), summary text, and global logcat (`sensor.weigh_in_log`).
 - **Hardware Controls**: Display unit (`kg` / `jin` / `lb`; CN firmware maps `lb` to `kg`), work mode, heart rate toggle, fast reconnection, active GATT toggle, and 5-minute Bluetooth release for Mi Home.
@@ -52,7 +52,12 @@ Home Assistant custom integration for Xiaomi Body Composition Scale 4 Pro (`xiao
 ## Services, Events & Protocol
 
 - `xiaomi_scale_4pro.assign_record`: Reassign a logcat record to a member or `guest`.
-- `xiaomi_scale_4pro.get_history`: Query member current state, trends, and historical records.
+- `xiaomi_scale_4pro.get_history`: Query member current state, trends, and historical records (`format: json` / `csv`).
+- `xiaomi_scale_4pro.get_logcat`: Query the unified weigh-in log with filters and pagination.
+- `xiaomi_scale_4pro.delete_record`: Delete one record by `log_id`, or by `member` + `timestamp`.
+- `xiaomi_scale_4pro.clear_history`: Permanently clear one member's history (or the `guest` log).
+- `xiaomi_scale_4pro.merge_members`: Merge two or more members into a new member (local records only; source profiles removed, cloud bindings dropped).
+- **Data panel**: The sidebar "Scale data" panel lists all weigh-ins in a table (filter by member/ambiguity/time), allows inline reassignment, batch assign/delete, and a guided merge wizard with scale-slot selection. Optional PIN protection (Configure -> PIN protection) gates panel/service mutations: destructive operations additionally require an administrator.
 - `xiaomi_scale_4pro.cloud_sync`: Execute cloud sync (`both` / `mi_to_ha` / `ha_to_mi`, `merge` / `overwrite`).
 - Events: `xiaomi_scale_4pro_weigh_in`, `xiaomi_scale_4pro_small_object`, `xiaomi_scale_4pro_pet_weight`, `xiaomi_scale_4pro_baby_weight`, `xiaomi_scale_4pro_balance_result`.
 - [Protocol Specification](PROTOCOL.md)

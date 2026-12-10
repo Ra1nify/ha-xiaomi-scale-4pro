@@ -8,11 +8,11 @@ from homeassistant.components.binary_sensor import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.device_registry import CONNECTION_BLUETOOTH, DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import DOMAIN, MANUFACTURER, MODEL_ID, MODEL_NAME
+from .const import DOMAIN
 from .coordinator import Scale4ProCoordinator
+from .entity_helpers import main_device_info
 
 STABILIZED_DESCRIPTION = BinarySensorEntityDescription(
     key="stabilized",
@@ -42,13 +42,8 @@ class Scale4ProStabilizedSensor(BinarySensorEntity):
         self._coordinator = coordinator
         self._attr_unique_id = f"{coordinator.mac}_stabilized"
         self._attr_is_on = coordinator.device_state.stabilized
-        suffix = coordinator.mac[-5:].replace(":", "")
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, coordinator.mac)},
-            connections={(CONNECTION_BLUETOOTH, coordinator.mac)},
-            manufacturer=MANUFACTURER,
-            model=MODEL_ID,
-            name=f"{MODEL_NAME} {suffix}",
+        self._attr_device_info = main_device_info(
+            coordinator.mac, coordinator.language
         )
 
     async def async_added_to_hass(self) -> None:

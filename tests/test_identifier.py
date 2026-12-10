@@ -1,5 +1,7 @@
 """Unit tests for 3-tier hybrid person identification engine."""
 
+from datetime import date
+
 from conftest import load_module
 
 const = load_module("const")
@@ -52,6 +54,66 @@ def test_l2_2d_biometric_separates_similar_weights_by_impedance():
     assert r_carol.kind == "member"
     assert r_carol.member.member_id == "carol"
     assert r_carol.method == "biometric_2d"
+
+
+def test_l2_3d_biometric_uses_high_frequency_impedance():
+    """Same weight and 50 kHz impedance: the 250 kHz dimension separates."""
+    members = [
+        MemberProfile("alice", "Alice", 162, 29, "female", profile_id=0),
+        MemberProfile("carol", "Carol", 174, 29, "male", profile_id=0),
+    ]
+    baselines = {
+        "alice": (63.0, 575.0, 430.0),
+        "carol": (63.0, 575.0, 380.0),
+    }
+    r = identify_weigh_in(
+        63.2,
+        members,
+        profile_id=0,
+        impedance_low=575.0,
+        impedance_high=432.0,
+        dynamic_baselines=baselines,
+    )
+    assert r.kind == "member"
+    assert r.member.member_id == "alice"
+    assert r.method == "biometric_3d"
+    assert r.ambiguous is False
+
+    # Without the high-frequency dimension the two are indistinguishable.
+    r2 = identify_weigh_in(
+        63.2,
+        members,
+        profile_id=0,
+        impedance_low=575.0,
+        dynamic_baselines=baselines,
+    )
+    assert r2.method == "biometric_2d"
+    assert r2.ambiguous is True
+
+    # Legacy 2-tuple baselines still work.
+    legacy = {"alice": (63.0, 575.0), "carol": (63.5, 440.0)}
+    r3 = identify_weigh_in(
+        63.2, members, profile_id=0, impedance_low=448.0, dynamic_baselines=legacy
+    )
+    assert r3.member.member_id == "carol"
+    assert r3.method == "biometric_2d"
+
+
+def test_birthdate_age_derivation():
+    assert ident.parse_birthdate("1990-06-15") == date(1990, 6, 15)
+    assert ident.parse_birthdate(date(1990, 6, 15)) == date(1990, 6, 15)
+    assert ident.parse_birthdate("not-a-date") is None
+    assert ident.parse_birthdate(None) is None
+    assert ident.age_from_birthdate(date(1990, 6, 15), date(2026, 6, 14)) == 35
+    assert ident.age_from_birthdate(date(1990, 6, 15), date(2026, 6, 15)) == 36
+    assert ident.birthdate_from_age(36, date(2026, 12, 10)) == date(1990, 1, 1)
+
+    with_birthdate = MemberProfile(
+        "m1", "Alice", 165, 99, "female", birthdate=date(1990, 6, 15)
+    )
+    assert with_birthdate.current_age == ident.age_from_birthdate(date(1990, 6, 15))
+    legacy = MemberProfile("m2", "Bob", 180, 30, "male")
+    assert legacy.current_age == 30
 
 
 def test_l2_guest_threshold_protects_member_history():

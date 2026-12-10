@@ -15,6 +15,8 @@ from cryptography.hazmat.primitives.ciphers.aead import AESCCM
 import ha_stubs
 from conftest import load_module
 
+const = load_module("const")
+
 MAC = "24:64:77:AA:BB:CC"
 MAC_LE = bytes.fromhex(MAC.replace(":", ""))[::-1]
 BINDKEY_HEX = "00112233445566778899aabbccddeeff"
@@ -96,7 +98,7 @@ def test_passive_weigh_in_routes_once_across_both_packets():
         assert entry.impedance_low == 512.3
         assert entry.impedance_high == 450.2
         assert coordinator.device_state.stabilized is True
-        assert hass.bus.event_names == [mod.EVENT_WEIGH_IN]
+        assert hass.bus.event_names == [const.EVENT_WEIGH_IN]
         await hass.async_drain()
 
     asyncio.run(scenario())
@@ -117,7 +119,7 @@ def test_passive_settle_fallback_routes_without_the_250khz_packet():
         assert entry.impedance_low == 512.3
         assert entry.impedance_high is None
         assert coordinator.device_state.stabilized is True
-        assert hass.bus.event_names == [mod.EVENT_WEIGH_IN]
+        assert hass.bus.event_names == [const.EVENT_WEIGH_IN]
         await hass.async_drain()
 
     asyncio.run(scenario())
@@ -137,7 +139,7 @@ def test_late_250khz_packet_after_fallback_is_not_reported_twice():
         await asyncio.sleep(0)
 
         assert len(coordinator.history.logcat) == 1
-        assert hass.bus.event_names == [mod.EVENT_WEIGH_IN]
+        assert hass.bus.event_names == [const.EVENT_WEIGH_IN]
         # The late packet still refines the stored record.
         assert coordinator.history.get_log_entry().impedance_high == 450.2
         await hass.async_drain()
@@ -175,7 +177,7 @@ def test_gatt_and_passive_report_the_same_weigh_in_once():
         )
         await asyncio.sleep(0)
 
-        assert hass.bus.event_names == [mod.EVENT_WEIGH_IN]
+        assert hass.bus.event_names == [const.EVENT_WEIGH_IN]
         assert len(coordinator.history.logcat) == 1
         assert coordinator.history.logcat[0].weight == 70.5
         await hass.async_drain()
@@ -196,7 +198,7 @@ def test_two_people_within_fifteen_seconds_keep_separate_events_and_records():
             )
         await asyncio.sleep(0)
 
-        assert hass.bus.event_names == [mod.EVENT_WEIGH_IN, mod.EVENT_WEIGH_IN]
+        assert hass.bus.event_names == [const.EVENT_WEIGH_IN, const.EVENT_WEIGH_IN]
         assert [e.weight for e in coordinator.history.logcat] == [70.5, 55.2]
         await hass.async_drain()
 
@@ -216,7 +218,7 @@ def test_settle_timer_is_not_armed_for_a_stabilized_weight_only_measurement():
         entry = coordinator.history.get_log_entry()
         assert entry is not None
         assert entry.impedance_low is None
-        assert hass.bus.event_names == [mod.EVENT_WEIGH_IN]
+        assert hass.bus.event_names == [const.EVENT_WEIGH_IN]
         await hass.async_drain()
 
     asyncio.run(scenario())
@@ -272,7 +274,7 @@ def test_small_object_live_frame_is_routed_once():
 
         assert coordinator.device_state.measure_stage == "completed"
         assert coordinator.device_state.small_object_weight == 1.2
-        assert hass.bus.event_names == [mod.EVENT_SMALL_OBJECT]
+        assert hass.bus.event_names == [const.EVENT_SMALL_OBJECT]
         assert coordinator.history.logcat[0].assigned_to == "small_object"
         await hass.async_drain()
 
@@ -298,6 +300,411 @@ def test_deferred_reload_is_applied_after_a_cloud_sync():
         assert result["created_ha_members"] == 1
         assert coordinator.defer_reload is False
         assert hass.config_entries.scheduled_reloads == [coordinator.entry.entry_id]
+        await hass.async_drain()
+
+    asyncio.run(scenario())
+
+
+# --------------------------------------------------------------------------- #
+# Birthdate members, localized summaries, data management
+# --------------------------------------------------------------------------- #
+class _MemberEntry(_Entry):
+    def __init__(self) -> None:
+        super().__init__()
+        from types import SimpleNamespace
+
+        self.subentries = {
+            "m1": SimpleNamespace(
+                subentry_type="member",
+                subentry_id="m1",
+                title="Alice",
+                data={
+                    "name": "Alice",
+                    "height": 165,
+                    "birthdate": "1990-06-15",
+                    "sex": "female",
+                    "profile_id": 1,
+                },
+            )
+        }
+
+
+def _member_coordinator(language: str = "en"):
+    ha_stubs.install()
+    coordinator_mod = load_module("coordinator")
+    hass = ha_stubs.FakeHass()
+    hass.config.language = language
+    entry = _MemberEntry()
+    coordinator = coordinator_mod.Scale4ProCoordinator(hass, entry)
+    return coordinator, hass, coordinator_mod
+
+
+def _route_passive(coordinator, cnt: int, profile_id: int, mass_10: int, ts: int):
+    coordinator._handle_ble_advertisement(
+        _ServiceInfo(_encrypted_6e16(cnt, profile_id, mass_10, 78, 5123, ts)), None
+    )
+    coordinator._handle_ble_advertisement(
+        _ServiceInfo(_encrypted_6e16(cnt + 1, profile_id, 0, 0, 4502, ts)), None
+    )
+
+
+def test_member_birthdate_and_english_summary_and_export():
+    async def scenario():
+        from datetime import date
+
+        coordinator, hass, _mod = _member_coordinator()
+        ident = load_module("identifier")
+        member = coordinator.members[0]
+        assert member.birthdate == date(1990, 6, 15)
+        assert member.current_age == ident.age_from_birthdate(date(1990, 6, 15))
+
+        _route_passive(coordinator, 100, 1, 705, TS)
+        await asyncio.sleep(0)
+
+        state = coordinator.member_states["m1"]
+        assert state.weight == 70.5
+        assert "Alice weighed 70.50 kg" in state.summary_text
+        assert coordinator.history.get_log_entry().assigned_name == "Alice"
+
+        exported = coordinator.export_member_history("Alice", fmt="csv")
+        assert exported["count"] == 1
+        assert "timestamp,time_iso,weight" in exported["csv"]
+        assert "70.5" in exported["csv"]
+        await hass.async_drain()
+
+    asyncio.run(scenario())
+
+
+def test_guest_summary_localized_chinese():
+    async def scenario():
+        coordinator, hass, mod = _member_coordinator(language="zh-Hans")
+        # No reference baseline for Alice yet and profile 0: routes to Guest.
+        _route_passive(coordinator, 200, 0, 705, TS)
+        await asyncio.sleep(0)
+
+        events = [data for name, data in hass.bus.events if name == const.EVENT_WEIGH_IN]
+        assert events[0]["person"] == "访客"
+        assert events[0]["summary_text"].startswith("访客 于 ")
+        assert coordinator.device_state.last_person == "访客"
+        assert coordinator.history.get_log_entry().assigned_name == "访客"
+        await hass.async_drain()
+
+    asyncio.run(scenario())
+
+
+def test_delete_and_clear_records():
+    async def scenario():
+        coordinator, hass, _mod = _member_coordinator()
+        _route_passive(coordinator, 120, 1, 705, TS)
+        await asyncio.sleep(0)
+
+        entry = coordinator.history.get_log_entry()
+        result = await coordinator.async_delete_record(log_id=entry.log_id)
+        assert result["deleted"] is True
+        assert result["member_id"] == "m1"
+        assert coordinator.history.logcat == []
+        assert coordinator.history.get_snapshots("m1") == []
+        assert coordinator.member_states["m1"].weight is None
+        assert await coordinator.async_delete_record(log_id=entry.log_id) is None
+
+        _route_passive(coordinator, 140, 0, 900, TS + 3600)
+        await asyncio.sleep(0)
+        cleared = await coordinator.async_clear_history("guest")
+        assert cleared["removed_log_entries"] == 1
+        assert coordinator.history.logcat == []
+        await hass.async_drain()
+
+    asyncio.run(scenario())
+
+
+def test_assign_preserves_scale_body_composition_and_supports_batch():
+    async def scenario():
+        coordinator, hass, _mod = _member_coordinator()
+        e1 = coordinator.history.append_logcat(
+            timestamp=TS, weight=70.5, assigned_to="guest",
+            assigned_name="Guest", method="guest_unmatched",
+            source="scale", body_fat=22.4, muscle_mass=50.1,
+            heart_rate=72, impedance_low=512.3,
+        )
+        e2 = coordinator.history.append_logcat(
+            timestamp=TS + 3600, weight=69.9, assigned_to="guest",
+            assigned_name="Guest", method="guest_unmatched",
+            source="scale", body_fat=22.0, muscle_mass=49.8,
+            heart_rate=70, impedance_low=515.0,
+        )
+        results = await coordinator.async_assign_records("m1", [e1.log_id, e2.log_id])
+        assert [r["log_id"] for r in results] == [e1.log_id, e2.log_id]
+        snaps = coordinator.history.get_snapshots("m1")
+        assert [s.body_fat for s in snaps] == [22.4, 22.0]
+        assert coordinator.member_states["m1"].metrics_source == "scale"
+        assert coordinator.member_states["m1"].metrics.body_fat == 22.0
+
+        # Reassign the latest record to small_object: snapshot is removed.
+        await coordinator.async_assign_record("small_object", log_id=e2.log_id)
+        assert [s.timestamp for s in coordinator.history.get_snapshots("m1")] == [TS]
+        assert coordinator.history.get_log_entry(e2.log_id).assigned_to == "small_object"
+        assert coordinator.device_state.small_object_weight == 69.9
+
+        queried = coordinator.query_logcat(member="guest")
+        assert queried["total"] == 0
+        queried_all = coordinator.query_logcat(limit=10)
+        assert queried_all["total"] == 2
+        assert queried_all["entries"][0]["log_id"] == e2.log_id
+        await hass.async_drain()
+
+    asyncio.run(scenario())
+
+
+def test_assign_restores_full_scale_body_from_log_entry():
+    async def scenario():
+        coordinator, hass, _mod = _member_coordinator()
+        entry = coordinator.history.append_logcat(
+            timestamp=TS, weight=70.5, assigned_to="guest",
+            assigned_name="Guest", method="guest_unmatched",
+            source="scale", body_fat=22.4, muscle_mass=50.1,
+            heart_rate=72, impedance_low=512.3,
+            body={"body_fat": 22.4, "water": 55.1, "muscle_mass": 50.1, "bmi": 24.0},
+        )
+        await coordinator.async_assign_record("m1", log_id=entry.log_id)
+        state = coordinator.member_states["m1"]
+        assert state.metrics_source == "scale"
+        assert state.metrics.body_fat == 22.4
+        assert state.metrics.water == 55.1
+        snap = coordinator.history.get_snapshots("m1")[0]
+        assert snap.body["water"] == 55.1
+
+        # Rebuild after deleting a newer record restores the scale metrics
+        # instead of recomputing locally.
+        coordinator.history.record(
+            "m1",
+            type(snap)(TS + 86400, 71.0, body_fat=23.0, impedance_low=500.0),
+        )
+        newer = coordinator.history.append_logcat(
+            timestamp=TS + 86400, weight=71.0, assigned_to="m1",
+            assigned_name="Alice", method="profile_id", source="local",
+            body_fat=23.0, impedance_low=500.0,
+        )
+        coordinator._rebuild_member_state("m1")
+        assert coordinator.member_states["m1"].weight == 71.0
+        await coordinator.async_delete_record(log_id=newer.log_id)
+        rebuilt = coordinator.member_states["m1"]
+        assert rebuilt.weight == 70.5
+        assert rebuilt.metrics.body_fat == 22.4
+        assert rebuilt.metrics.water == 55.1
+        assert rebuilt.metrics_source == "scale"
+        await hass.async_drain()
+
+    asyncio.run(scenario())
+
+
+def test_assign_older_record_does_not_regress_member_state():
+    async def scenario():
+        coordinator, hass, _mod = _member_coordinator()
+        _route_passive(coordinator, 100, 1, 705, TS)
+        await asyncio.sleep(0)
+        assert coordinator.member_states["m1"].weight == 70.5
+
+        older = coordinator.history.append_logcat(
+            timestamp=TS - 86400, weight=60.0, assigned_to="guest",
+            assigned_name="Guest", method="guest_unmatched",
+            source="scale", body_fat=20.0, impedance_low=520.0,
+        )
+        await coordinator.async_assign_record("m1", log_id=older.log_id)
+        state = coordinator.member_states["m1"]
+        # Current state still reflects the newest snapshot, not the old one.
+        assert state.weight == 70.5
+        assert state.timestamp == TS
+        assert len(coordinator.history.get_snapshots("m1")) == 2
+        await hass.async_drain()
+
+    asyncio.run(scenario())
+
+
+def test_fetch_and_apply_scale_credentials():
+    async def scenario():
+        coordinator, hass, _mod = _coordinator()
+
+        class _FakeCloudClient:
+            async def fetch_scale_credentials(self, mac):
+                return {
+                    "did": "blt.3.abc",
+                    "token": "A" * 24,
+                    "beaconkey": "not-hex-at-all",
+                }
+
+        async def fake_get_client():
+            return _FakeCloudClient()
+
+        coordinator._get_cloud_client = fake_get_client
+        fetched = await coordinator.async_fetch_scale_credentials()
+        # Valid token normalized to lowercase; malformed beaconkey dropped.
+        assert fetched == {"token": "a" * 24, "did": "blt.3.abc"}
+
+        applied = await coordinator.async_apply_scale_credentials(token="A" * 24)
+        assert applied == {"applied": ["ble_token"]}
+        assert coordinator.entry.options["ble_token"] == "a" * 24
+
+        try:
+            await coordinator.async_apply_scale_credentials(beaconkey="short")
+            raise AssertionError("expected ValueError")
+        except ValueError as err:
+            assert str(err) == "invalid_credentials"
+        await hass.async_drain()
+
+    asyncio.run(scenario())
+
+
+def test_batch_assign_coalesces_storage_writes():
+    async def scenario():
+        coordinator, hass, _mod = _member_coordinator()
+        saves: list[dict] = []
+
+        class _CountingStore:
+            async def async_load(self):
+                return None
+
+            async def async_save(self, data):
+                saves.append(data)
+
+        coordinator._store = _CountingStore()
+        ids = []
+        for i in range(3):
+            entry = coordinator.history.append_logcat(
+                timestamp=TS + i * 3600, weight=60.0 + i,
+                assigned_to="guest", assigned_name="Guest",
+                method="guest_unmatched", impedance_low=500.0,
+            )
+            ids.append(entry.log_id)
+        await coordinator.async_assign_records("m1", ids)
+        # The stub harness cancels pending tasks on drain(); await the
+        # coalesced save explicitly (real HA lets it run to completion).
+        assert coordinator._save_task is not None
+        await coordinator._save_task
+        assert len(saves) == 1
+        assert len(coordinator.history.get_snapshots("m1")) == 3
+
+    asyncio.run(scenario())
+
+
+class _MergeEntry(_Entry):
+    def __init__(self) -> None:
+        super().__init__()
+        from types import SimpleNamespace
+
+        def member(mid, name, slot):
+            return SimpleNamespace(
+                subentry_type="member",
+                subentry_id=mid,
+                title=name,
+                data={
+                    "name": name,
+                    "height": 170,
+                    "birthdate": "1990-06-15",
+                    "sex": "male",
+                    "profile_id": slot,
+                },
+            )
+
+        self.subentries = {
+            "m1": member("m1", "Alice", 1),
+            "m2": member("m2", "Bob", 2),
+            "m3": member("m3", "Carol", 3),
+        }
+        self.options = {
+            "cloud_bindings": {"m1": "acc1", "m2": "acc2", "m3": "acc3"}
+        }
+
+
+def _merge_coordinator():
+    ha_stubs.install()
+    coordinator_mod = load_module("coordinator")
+    hass = ha_stubs.FakeHass()
+    entry = _MergeEntry()
+    coordinator = coordinator_mod.Scale4ProCoordinator(hass, entry)
+    return coordinator, hass, entry
+
+
+def test_merge_members_creates_new_user_and_deletes_sources():
+    async def scenario():
+        coordinator, hass, entry = _merge_coordinator()
+        hist = load_module("history")
+        snap = hist.WeighInSnapshot
+        coordinator.history.record("m1", snap(TS, 70.5, impedance_low=512.3))
+        coordinator.history.record("m1", snap(TS + 86400, 70.1, impedance_low=510.0))
+        coordinator.history.record("m2", snap(TS + 3600, 71.0, impedance_low=505.0))
+        coordinator.history.append_logcat(
+            timestamp=TS, weight=70.5, assigned_to="m1",
+            assigned_name="Alice", method="profile_id",
+        )
+        coordinator.history.append_logcat(
+            timestamp=TS + 3600, weight=71.0, assigned_to="m2",
+            assigned_name="Bob", method="profile_id",
+        )
+
+        result = await coordinator.async_merge_members(
+            ["m1", "m2"],
+            {
+                "name": "Alice",  # duplicate display name is allowed
+                "height": 172,
+                "sex": "male",
+                "birthdate": "1995-01-02",
+                "profile_id": 2,  # Bob's slot: exempt because Bob is merged away
+            },
+            delete_sources=True,
+        )
+
+        new_id = result["new_member_id"]
+        assert result["merged_records"] == 3
+        assert result["rewritten_log_entries"] == 2
+        assert set(entry.subentries) == {"m3", new_id}
+        merged = [m for m in coordinator.members if m.member_id == new_id][0]
+        assert merged.name == "Alice"
+        assert merged.profile_id == 2
+        assert merged.birthdate.isoformat() == "1995-01-02"
+        assert len(coordinator.history.get_snapshots(new_id)) == 3
+        assert {e.assigned_to for e in coordinator.history.logcat} == {new_id}
+        assert coordinator.history.get_snapshots("m1") == []
+        assert "m1" not in coordinator.member_states
+        assert entry.options["cloud_bindings"] == {"m3": "acc3"}
+        await hass.async_drain()
+
+    asyncio.run(scenario())
+
+
+def test_merge_members_rejects_occupied_slot_and_single_source():
+    async def scenario():
+        coordinator, hass, entry = _merge_coordinator()
+
+        try:
+            await coordinator.async_merge_members(
+                ["m1", "m2"],
+                {
+                    "name": "New",
+                    "height": 170,
+                    "sex": "male",
+                    "birthdate": "1995-01-02",
+                    "profile_id": 3,  # Carol keeps this slot
+                },
+            )
+            raise AssertionError("expected profile_id_taken")
+        except ValueError as err:
+            assert str(err) == "profile_id_taken"
+        assert set(entry.subentries) == {"m1", "m2", "m3"}
+
+        try:
+            await coordinator.async_merge_members(
+                ["m1"],
+                {
+                    "name": "New",
+                    "height": 170,
+                    "sex": "male",
+                    "birthdate": "1995-01-02",
+                    "profile_id": 0,
+                },
+            )
+            raise AssertionError("expected merge_sources_required")
+        except ValueError as err:
+            assert str(err) == "merge_sources_required"
         await hass.async_drain()
 
     asyncio.run(scenario())

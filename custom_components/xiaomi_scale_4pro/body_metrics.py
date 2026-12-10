@@ -36,6 +36,64 @@ def _lbm_coefficient(weight: float, height: float, age: int, impedance: float) -
     return lbm
 
 
+def metrics_from_scale_body(body: dict) -> BodyMetrics:
+    """Build BodyMetrics from a scale-computed body dict (32-field decode)."""
+    return BodyMetrics(
+        bmi=body.get("bmi", 0.0),
+        ideal_weight=body.get("ideal_weight", 0.0),
+        body_fat=body.get("body_fat"),
+        muscle_mass=body.get("muscle_mass"),
+        water=body.get("water"),
+        bone_mass=body.get("bone_mass"),
+        bmr=body.get("bmr"),
+        visceral_fat=body.get("visceral_fat"),
+        protein=body.get("protein"),
+        lean_body_mass=body.get("lean_body_mass"),
+        metabolic_age=body.get("metabolic_age"),
+    )
+
+
+def resolve_metrics(
+    weight: float,
+    height: float,
+    age: int,
+    sex: str,
+    impedance: float | None = None,
+    scale_body: dict | None = None,
+    log_body_fat: float | None = None,
+    log_muscle: float | None = None,
+    log_source: str | None = None,
+) -> tuple[BodyMetrics | None, str]:
+    """Resolve body metrics for one weigh-in from the best available source.
+
+    Priority: full scale-computed body > recorded scale body-fat/muscle from
+    a log entry > local BIA calculation.  Returns ``(metrics, source)`` where
+    source is ``"scale"`` or ``"local"``.  This is the single implementation
+    used by routing, manual assignment, and state rebuilds.
+    """
+    if scale_body and "body_fat" in scale_body:
+        return metrics_from_scale_body(scale_body), "scale"
+    local = calculate_body_metrics(
+        weight=weight, height=height, age=age, sex=sex, impedance=impedance
+    )
+    if local is None:
+        return None, "local"
+    if log_source == "scale" and (
+        log_body_fat is not None or log_muscle is not None
+    ):
+        from dataclasses import replace
+
+        metrics = replace(
+            local,
+            body_fat=log_body_fat if log_body_fat is not None else local.body_fat,
+            muscle_mass=(
+                log_muscle if log_muscle is not None else local.muscle_mass
+            ),
+        )
+        return metrics, ("scale" if log_body_fat is not None else "local")
+    return local, "local"
+
+
 def calculate_body_metrics(
     weight: float,
     height: float,

@@ -15,11 +15,11 @@
   "codeowners": ["@Ra1nify"],
   "config_flow": true,
   "connectivity": ["bluetooth"],
-  "dependencies": ["bluetooth_adapters"],
+  "dependencies": ["bluetooth_adapters", "panel_custom", "websocket_api"],
   "documentation": "https://github.com/Ra1nify/ha-xiaomi-scale-4pro",
   "integration_type": "device",
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/Ra1nify/ha-xiaomi-scale-4pro/issues",
   "requirements": [],
-  "version": "0.3.1"
+  "version": "0.4.0"
 }

@@ -22,17 +22,15 @@ from homeassistant.const import (
     UnitOfTime,
 )
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.device_registry import (
-    CONNECTION_BLUETOOTH,
-    DeviceEntryType,
-    DeviceInfo,
-)
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
-from .const import DOMAIN, MANUFACTURER, MODEL_ID, MODEL_NAME
+from .const import BATTERY_STATUS_MAP, DOMAIN, MEASURE_STATUS_MAP
 from .coordinator import MemberState, Scale4ProCoordinator, ScaleDeviceState
+from .gatt.offline import SCALE_BODY_TYPES
 from .identifier import MemberProfile
+from .entity_helpers import main_device_info, member_device_info
+from .texts import weigh_in_log_value
 
 INT_KEYS = {
     "heart_rate",
@@ -50,6 +48,15 @@ STR_KEYS = {
     "trend_direction",
     "summary",
 }
+
+BATTERY_OPTIONS = tuple(BATTERY_STATUS_MAP.values())
+# The coordinator also drives measure_status to these non-measurement states
+# (active GATT disabled / Bluetooth released for Mi Home).
+MEASURE_OPTIONS = (
+    *MEASURE_STATUS_MAP.values(),
+    "passive_only",
+    "released_for_mi_home",
+)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -78,8 +85,12 @@ DEVICE_SENSORS: tuple[DeviceSensorDescription, ...] = (
     DeviceSensorDescription(
         key="measure_status",
         translation_key="measure_status",
+        device_class=SensorDeviceClass.ENUM,
+        options=list(MEASURE_OPTIONS),
         icon="mdi:scale-bathroom",
-        value_fn=lambda s: s.measure_status,
+        value_fn=lambda s: (
+            s.measure_status if s.measure_status in MEASURE_OPTIONS else None
+        ),
     ),
     DeviceSensorDescription(
         key="last_person",
@@ -125,9 +136,13 @@ DEVICE_SENSORS: tuple[DeviceSensorDescription, ...] = (
     DeviceSensorDescription(
         key="battery_status",
         translation_key="battery_status",
+        device_class=SensorDeviceClass.ENUM,
+        options=list(BATTERY_OPTIONS),
         icon="mdi:battery",
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda s: s.battery_status,
+        value_fn=lambda s: (
+            s.battery_status if s.battery_status in BATTERY_OPTIONS else None
+        ),
     ),
     DeviceSensorDescription(
         key="offline_records_count",
@@ -276,6 +291,8 @@ MEMBER_SENSORS: tuple[MemberSensorDescription, ...] = (
     MemberSensorDescription(
         key="body_type",
         translation_key="body_type",
+        device_class=SensorDeviceClass.ENUM,
+        options=list(SCALE_BODY_TYPES.values()),
         icon="mdi:account-check",
         value_fn=lambda s: s.body_type,
     ),
@@ -314,6 +331,8 @@ MEMBER_SENSORS: tuple[MemberSensorDescription, ...] = (
     MemberSensorDescription(
         key="trend_direction",
         translation_key="trend_direction",
+        device_class=SensorDeviceClass.ENUM,
+        options=["up", "down", "stable"],
         icon="mdi:compass-outline",
         value_fn=lambda s: s.trends.trend_direction,
     ),
@@ -361,28 +380,6 @@ MEMBER_SENSORS: tuple[MemberSensorDescription, ...] = (
 )
 
 
-def _main_device_info(mac: str) -> DeviceInfo:
-    suffix = mac[-5:].replace(":", "")
-    return DeviceInfo(
-        identifiers={(DOMAIN, mac)},
-        connections={(CONNECTION_BLUETOOTH, mac)},
-        manufacturer=MANUFACTURER,
-        model=MODEL_ID,
-        name=f"{MODEL_NAME} {suffix}",
-    )
-
-
-def _member_device_info(mac: str, member: MemberProfile) -> DeviceInfo:
-    return DeviceInfo(
-        identifiers={(DOMAIN, f"{mac}_{member.member_id}")},
-        via_device=(DOMAIN, mac),
-        manufacturer=MANUFACTURER,
-        model=f"{MODEL_NAME} ({member.name})",
-        name=member.name,
-        entry_type=DeviceEntryType.SERVICE,
-    )
-
-
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: ConfigEntry,
@@ -413,7 +410,9 @@ class _RestoreScaleSensor(RestoreEntity, SensorEntity):
         self._coordinator = coordinator
         self._key = key
         self._attr_native_value: float | int | str | None = None
-        self._attr_device_info = _main_device_info(coordinator.mac)
+        self._attr_device_info = main_device_info(
+            coordinator.mac, coordinator.language
+        )
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
@@ -459,7 +458,10 @@ class Scale4ProDeviceSensor(_RestoreScaleSensor):
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
         if self.entity_description.key == "last_person":
-            return {"method": self._coordinator.device_state.last_match_method}
+            return {
+                "method": self._coordinator.device_state.last_match_method,
+                "ambiguous": self._coordinator.device_state.last_ambiguous,
+            }
         if self.entity_description.key == "measure_status":
             return {"stage": self._coordinator.device_state.measure_stage}
         return None
@@ -484,15 +486,14 @@ class Scale4ProLogcatSensor(SensorEntity):
     def __init__(self, coordinator: Scale4ProCoordinator) -> None:
         self._coordinator = coordinator
         self._attr_unique_id = f"{coordinator.mac}_weigh_in_log"
-        self._attr_device_info = _main_device_info(coordinator.mac)
+        self._attr_device_info = main_device_info(
+            coordinator.mac, coordinator.language
+        )
 
     @property
     def native_value(self) -> str:
         latest = self._coordinator.history.get_log_entry()
-        if latest is None:
-            return "empty"
-        fat_str = f" ({latest.body_fat}%)" if latest.body_fat is not None else ""
-        return f"#{latest.log_id} {latest.weight}kg -> {latest.assigned_name}{fat_str}"
+        return weigh_in_log_value(self._coordinator.language, latest)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -565,7 +566,9 @@ class Scale4ProMemberSensor(_RestoreScaleSensor):
         self._member = member
         self.entity_description = description
         self._attr_unique_id = f"{coordinator.mac}_{member.member_id}_{description.key}"
-        self._attr_device_info = _member_device_info(coordinator.mac, member)
+        self._attr_device_info = member_device_info(
+            coordinator.mac, member, coordinator.language
+        )
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:

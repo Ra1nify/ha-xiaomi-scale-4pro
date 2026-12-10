@@ -22,41 +22,35 @@ from homeassistant.config_entries import (
 )
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResult
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
+    DateSelector,
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
     SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
 )
 
-from .cloud import (
-    CloudAuthError,
-    CloudCredentials,
-    CloudMember,
-    CloudSlotLimitError,
-    XiaomiScaleCloudClient,
-    build_sync_pairs,
-    poll_qr_login,
-    start_qr_login,
-)
+from .cloud import CloudCredentials
 from .const import (
     CONF_AGE,
+    CONF_BIRTHDATE,
     CONF_BINDKEY,
     CONF_BLE_TOKEN,
-    CONF_CLOUD_BINDINGS,
-    CONF_CLOUD_DID,
-    CONF_CLOUD_ENABLED,
-    CONF_CLOUD_REGION,
-    CONF_CLOUD_SERVICE_TOKEN,
-    CONF_CLOUD_SSECURITY,
-    CONF_CLOUD_USER_ID,
     CONF_ENABLE_GATT,
     CONF_HEIGHT,
     CONF_MAC,
     CONF_MEMBER_ID,
     CONF_MEMBER_NAME,
     CONF_MEMBERS,
+    CONF_PIN_ENABLED,
+    CONF_PIN_HASH,
+    CONF_PIN_SALT,
     CONF_PROFILE_ID,
     CONF_REF_IMPEDANCE,
     CONF_REF_WEIGHT,
@@ -69,23 +63,29 @@ from .const import (
     DOMAIN,
     FE95_SERVICE_UUID,
     MAX_MEMBERS,
+    MAX_SCALE_SLOTS,
     MODEL_NAME,
     SEX_FEMALE,
     SEX_MALE,
     SUBENTRY_TYPE_MEMBER,
 )
+from .config_flow_cloud import CloudOptionsMixin
+from .identifier import birthdate_from_age, parse_birthdate
 from .parser import is_scale_4pro_packet
+from .security import is_valid_pin_format, new_pin_record
+from .texts import (
+    device_title,
+    language_of,
+    manual_mac_label,
+    sex_labels,
+    slot_options,
+)
 
 MAC_RE = re.compile(r"^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
 BINDKEY_RE = re.compile(r"^[0-9A-Fa-f]{32}$")
 BLE_TOKEN_RE = re.compile(r"^[0-9A-Fa-f]{24}$")
 
 MANUAL_MAC_OPTION = "__manual__"
-
-# Xiaomi QR login: every lp long-poll may block for up to this long, and a single
-# QR code stays usable for the whole polling budget (~3 minutes).
-QR_POLL_ATTEMPTS = 6
-QR_POLL_TIMEOUT = 30.0
 
 
 def _normalize_mac(mac: str) -> str:
@@ -112,7 +112,59 @@ def _is_discovered_scale_4pro(info: BluetoothServiceInfoBleak) -> bool:
     return "scale 4 pro" in name or "s401" in name
 
 
-def _member_schema(defaults: dict[str, Any]) -> dict[Any, Any]:
+def _number_box(min_value: float, max_value: float, step: float = 1.0):
+    """Plain numeric text-box selector (never a slider)."""
+    return NumberSelector(
+        NumberSelectorConfig(
+            min=min_value,
+            max=max_value,
+            step=step,
+            mode=NumberSelectorMode.BOX,
+        )
+    )
+
+
+def _default_birthdate(defaults: dict[str, Any]):
+    """Birthdate default for the form, derived from legacy age when needed."""
+    parsed = parse_birthdate(defaults.get(CONF_BIRTHDATE))
+    if parsed is not None:
+        return parsed
+    try:
+        legacy_age = int(defaults.get(CONF_AGE, DEFAULT_AGE))
+    except (TypeError, ValueError):
+        legacy_age = DEFAULT_AGE
+    return birthdate_from_age(legacy_age)
+
+
+def _occupied_slots(
+    entry: Any, exclude_id: str | None = None
+) -> dict[int, str]:
+    """Map occupied scale profile slots to their member display names."""
+    occupied: dict[int, str] = {}
+    for subentry_id, subentry in getattr(entry, "subentries", {}).items():
+        if subentry_id == exclude_id:
+            continue
+        if subentry.subentry_type != SUBENTRY_TYPE_MEMBER:
+            continue
+        try:
+            slot = int(subentry.data.get(CONF_PROFILE_ID, 0) or 0)
+        except (TypeError, ValueError):
+            continue
+        if slot:
+            occupied[slot] = str(
+                subentry.title or subentry.data.get(CONF_MEMBER_NAME) or ""
+            )
+    return occupied
+
+
+def _member_schema(
+    defaults: dict[str, Any],
+    language: str = "en",
+    occupied: dict[int, str] | None = None,
+    current_slot: int = 0,
+    current_name: str | None = None,
+) -> dict[Any, Any]:
+    labels = sex_labels(language)
     return {
         vol.Required(
             CONF_MEMBER_NAME,
@@ -120,23 +172,43 @@ def _member_schema(defaults: dict[str, Any]) -> dict[Any, Any]:
         ): str,
         vol.Required(
             CONF_HEIGHT, default=defaults.get(CONF_HEIGHT, DEFAULT_HEIGHT)
-        ): vol.All(vol.Coerce(int), vol.Range(min=50, max=250)),
-        vol.Required(CONF_AGE, default=defaults.get(CONF_AGE, DEFAULT_AGE)): vol.All(
-            vol.Coerce(int), vol.Range(min=5, max=120)
-        ),
-        vol.Required(CONF_SEX, default=defaults.get(CONF_SEX, DEFAULT_SEX)): vol.In(
-            [SEX_MALE, SEX_FEMALE]
+        ): _number_box(50, 250),
+        vol.Required(
+            CONF_BIRTHDATE, default=_default_birthdate(defaults)
+        ): DateSelector(),
+        vol.Required(CONF_SEX, default=defaults.get(CONF_SEX, DEFAULT_SEX)): SelectSelector(
+            SelectSelectorConfig(
+                options=[
+                    SelectOptionDict(value=SEX_MALE, label=labels[SEX_MALE]),
+                    SelectOptionDict(value=SEX_FEMALE, label=labels[SEX_FEMALE]),
+                ],
+                mode=SelectSelectorMode.DROPDOWN,
+            )
         ),
         vol.Optional(
             CONF_PROFILE_ID,
-            default=defaults.get(CONF_PROFILE_ID, DEFAULT_PROFILE_ID),
-        ): vol.All(vol.Coerce(int), vol.Range(min=0, max=36)),
+            default=str(defaults.get(CONF_PROFILE_ID, DEFAULT_PROFILE_ID)),
+        ): SelectSelector(
+            SelectSelectorConfig(
+                options=[
+                    SelectOptionDict(value=opt["value"], label=opt["label"])
+                    for opt in slot_options(
+                        language,
+                        occupied or {},
+                        current_slot=current_slot,
+                        current_name=current_name,
+                        max_slots=MAX_SCALE_SLOTS,
+                    )
+                ],
+                mode=SelectSelectorMode.DROPDOWN,
+            )
+        ),
         vol.Optional(
             CONF_REF_WEIGHT, default=defaults.get(CONF_REF_WEIGHT) or 0
-        ): vol.All(vol.Coerce(float), vol.Range(min=0, max=250)),
+        ): _number_box(0, 250, step=0.1),
         vol.Optional(
             CONF_REF_IMPEDANCE, default=defaults.get(CONF_REF_IMPEDANCE) or 0
-        ): vol.All(vol.Coerce(float), vol.Range(min=0, max=2000)),
+        ): _number_box(0, 2000),
     }
 
 
@@ -146,11 +218,19 @@ def _make_member_dict(
     ref_w = float(user_input.get(CONF_REF_WEIGHT, 0) or 0)
     ref_imp = float(user_input.get(CONF_REF_IMPEDANCE, 0) or 0)
     name = str(user_input.get(CONF_MEMBER_NAME, "")).strip() or "Member"
+    birthdate = parse_birthdate(user_input.get(CONF_BIRTHDATE))
+    if birthdate is None:
+        # Legacy callers/tests may still submit an age; convert once here.
+        try:
+            legacy_age = int(user_input.get(CONF_AGE, DEFAULT_AGE))
+        except (TypeError, ValueError):
+            legacy_age = DEFAULT_AGE
+        birthdate = birthdate_from_age(legacy_age)
     return {
         CONF_MEMBER_ID: member_id or uuid.uuid4().hex[:8],
         CONF_MEMBER_NAME: name,
         CONF_HEIGHT: int(user_input[CONF_HEIGHT]),
-        CONF_AGE: int(user_input[CONF_AGE]),
+        CONF_BIRTHDATE: birthdate.isoformat(),
         CONF_SEX: str(user_input[CONF_SEX]),
         CONF_PROFILE_ID: int(user_input.get(CONF_PROFILE_ID, DEFAULT_PROFILE_ID)),
         CONF_REF_WEIGHT: ref_w if ref_w > 0 else None,
@@ -179,7 +259,7 @@ class Scale4ProConfigFlow(ConfigFlow, domain=DOMAIN):
 
         self._discovered_mac = mac
         self.context["title_placeholders"] = {
-            "name": f"{MODEL_NAME} {mac[-5:].replace(':', '')}"
+            "name": f"{device_title(language_of(self.hass))} {mac[-5:].replace(':', '')}"
         }
         return await self.async_step_bluetooth_confirm()
 
@@ -200,7 +280,7 @@ class Scale4ProConfigFlow(ConfigFlow, domain=DOMAIN):
             else:
                 suffix = self._discovered_mac[-5:].replace(":", "")
                 return self.async_create_entry(
-                    title=f"{MODEL_NAME} {suffix}",
+                    title=f"{device_title(language_of(self.hass))} {suffix}",
                     data={
                         CONF_MAC: self._discovered_mac,
                         CONF_BINDKEY: bindkey,
@@ -257,7 +337,10 @@ class Scale4ProConfigFlow(ConfigFlow, domain=DOMAIN):
             return await self.async_step_bluetooth_confirm()
 
         if discovered:
-            choices = {**discovered, MANUAL_MAC_OPTION: "Manual MAC address..."}
+            choices = {
+                **discovered,
+                MANUAL_MAC_OPTION: manual_mac_label(language_of(self.hass)),
+            }
             return self.async_show_form(
                 step_id="user",
                 data_schema=vol.Schema({vol.Required(CONF_MAC): vol.In(choices)}),
@@ -287,7 +370,7 @@ class Scale4ProConfigFlow(ConfigFlow, domain=DOMAIN):
                 self._abort_if_unique_id_configured()
                 suffix = mac[-5:].replace(":", "")
                 return self.async_create_entry(
-                    title=f"{MODEL_NAME} {suffix}",
+                    title=f"{device_title(language_of(self.hass))} {suffix}",
                     data={
                         CONF_MAC: mac,
                         CONF_BINDKEY: bindkey,
@@ -344,12 +427,21 @@ class MemberSubentryFlow(ConfigSubentryFlow):
         if len(existing) >= MAX_MEMBERS:
             return self.async_abort(reason="max_members_reached")
 
+        occupied = _occupied_slots(entry)
+        errors: dict[str, str] = {}
         if user_input is not None:
-            member_data = _make_member_dict(user_input)
-            return self.async_create_entry(
-                title=member_data[CONF_MEMBER_NAME],
-                data=member_data,
-            )
+            try:
+                chosen_slot = int(user_input.get(CONF_PROFILE_ID, 0) or 0)
+            except (TypeError, ValueError):
+                chosen_slot = 0
+            if chosen_slot and chosen_slot in occupied:
+                errors[CONF_PROFILE_ID] = "profile_id_taken"
+            else:
+                member_data = _make_member_dict(user_input)
+                return self.async_create_entry(
+                    title=member_data[CONF_MEMBER_NAME],
+                    data=member_data,
+                )
 
         next_idx = len(existing) + 1
         schema = vol.Schema(
@@ -357,10 +449,12 @@ class MemberSubentryFlow(ConfigSubentryFlow):
                 {
                     CONF_MEMBER_NAME: f"Member {next_idx}",
                     CONF_PROFILE_ID: next_idx,
-                }
+                },
+                language=language_of(self.hass),
+                occupied=occupied,
             )
         )
-        return self.async_show_form(step_id="user", data_schema=schema)
+        return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
 
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
@@ -369,22 +463,47 @@ class MemberSubentryFlow(ConfigSubentryFlow):
         entry = self._get_entry()
         subentry = self._get_reconfigure_subentry()
 
+        occupied = _occupied_slots(entry, exclude_id=subentry.subentry_id)
+        errors: dict[str, str] = {}
         if user_input is not None:
-            updated = _make_member_dict(user_input, member_id=subentry.subentry_id)
-            return self.async_update_reload_and_abort(
-                entry,
-                subentry,
-                title=updated[CONF_MEMBER_NAME],
-                data=updated,
-            )
+            try:
+                chosen_slot = int(user_input.get(CONF_PROFILE_ID, 0) or 0)
+            except (TypeError, ValueError):
+                chosen_slot = 0
+            if chosen_slot and chosen_slot in occupied:
+                errors[CONF_PROFILE_ID] = "profile_id_taken"
+            else:
+                updated = _make_member_dict(
+                    user_input, member_id=subentry.subentry_id
+                )
+                return self.async_update_reload_and_abort(
+                    entry,
+                    subentry,
+                    title=updated[CONF_MEMBER_NAME],
+                    data=updated,
+                )
 
         defaults = dict(subentry.data)
         defaults.setdefault(CONF_MEMBER_NAME, subentry.title)
-        schema = vol.Schema(_member_schema(defaults))
-        return self.async_show_form(step_id="reconfigure", data_schema=schema)
+        try:
+            current_slot = int(defaults.get(CONF_PROFILE_ID, 0) or 0)
+        except (TypeError, ValueError):
+            current_slot = 0
+        schema = vol.Schema(
+            _member_schema(
+                defaults,
+                language=language_of(self.hass),
+                occupied=occupied,
+                current_slot=current_slot,
+                current_name=str(defaults.get(CONF_MEMBER_NAME) or subentry.title),
+            )
+        )
+        return self.async_show_form(
+            step_id="reconfigure", data_schema=schema, errors=errors
+        )
 
 
-class Scale4ProOptionsFlow(OptionsFlow):
+class Scale4ProOptionsFlow(CloudOptionsMixin, OptionsFlow):
     """Options flow: local BLE/GATT settings + optional Xiaomi Cloud QR auth."""
 
     def __init__(self) -> None:
@@ -396,65 +515,18 @@ class Scale4ProOptionsFlow(OptionsFlow):
         self._qr_expired_notice: bool = False
         self._cloud_region: str = "cn"
 
-    async def _poll_qr_background(
-        self, session: Any, lp_url: str
-    ) -> CloudCredentials | None:
-        """Keep the Xiaomi lp long-poll active from second 0 to avoid 70036 errors."""
-        for _ in range(QR_POLL_ATTEMPTS):
-            try:
-                creds = await poll_qr_login(session, lp_url, timeout=QR_POLL_TIMEOUT)
-            except CloudAuthError:
-                return None
-            if creds is not None:
-                self._qr_creds = creds
-                return creds
-        return None
-
-    async def _async_start_qr_session(self) -> None:
-        """Generate a fresh QR code and start long-polling it in the background."""
-        session = async_get_clientsession(self.hass)
-        qr_info = await start_qr_login(session)
-        self._qr_creds = None
-        self._qr_expired_notice = False
-        self._qr_image_url = str(qr_info.get("qr") or "")
-        self._qr_login_url = str(qr_info.get("login_url") or "")
-        self._qr_lp_url = str(qr_info.get("lp") or "")
-        self._qr_poll_task = self.hass.async_create_task(
-            self._poll_qr_background(session, self._qr_lp_url)
-        )
-
-    @callback
-    def _async_show_qr_form(self, errors: dict[str, str]) -> FlowResult:
-        """Render the QR code + login link (a progress step cannot show an image)."""
-        return self.async_show_form(
-            step_id="cloud_qr",
-            data_schema=vol.Schema({}),
-            errors=errors,
-            description_placeholders={
-                "qr_url": self._qr_image_url or "",
-                "login_url": self._qr_login_url or "",
-            },
-        )
-
-    async def async_step_init(
-        self, user_input: dict[str, Any] | None = None
+    def _async_save_options(
+        self,
+        updates: dict[str, Any] | None = None,
+        removals: tuple[str, ...] = (),
     ) -> FlowResult:
-        """Show options menu: local BLE settings or optional Xiaomi Cloud sync."""
-        current = {**self.config_entry.data, **self.config_entry.options}
-        menu_options = ["settings"]
-        if current.get(CONF_CLOUD_ENABLED):
-            menu_options.extend(
-                [
-                    "cloud_fetch",
-                    "cloud_bind",
-                    "cloud_sync_menu",
-                    "cloud_auth",
-                    "cloud_disable",
-                ]
-            )
-        else:
-            menu_options.append("cloud_auth")
-        return self.async_show_menu(step_id="init", menu_options=menu_options)
+        """Merge removals/updates into current options and finish the flow."""
+        new_opts = dict(self.config_entry.options)
+        for key in removals:
+            new_opts.pop(key, None)
+        if updates:
+            new_opts.update(updates)
+        return self.async_create_entry(title="", data=new_opts)
 
     async def async_step_settings(
         self, user_input: dict[str, Any] | None = None
@@ -471,13 +543,15 @@ class Scale4ProOptionsFlow(OptionsFlow):
             elif ble_token is None:
                 errors[CONF_BLE_TOKEN] = "invalid_ble_token"
             else:
-                new_opts = dict(self.config_entry.options)
-                new_opts[CONF_BINDKEY] = bindkey
-                new_opts[CONF_BLE_TOKEN] = ble_token
-                new_opts[CONF_ENABLE_GATT] = bool(
-                    user_input.get(CONF_ENABLE_GATT, DEFAULT_ENABLE_GATT)
+                return self._async_save_options(
+                    {
+                        CONF_BINDKEY: bindkey,
+                        CONF_BLE_TOKEN: ble_token,
+                        CONF_ENABLE_GATT: bool(
+                            user_input.get(CONF_ENABLE_GATT, DEFAULT_ENABLE_GATT)
+                        ),
+                    }
                 )
-                return self.async_create_entry(title="", data=new_opts)
 
         schema = vol.Schema(
             {
@@ -497,321 +571,49 @@ class Scale4ProOptionsFlow(OptionsFlow):
             step_id="settings", data_schema=schema, errors=errors
         )
 
-    async def async_step_cloud_auth(
+    async def async_step_pin_settings(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
-        """Step 1: choose Xiaomi Cloud region before generating QR login."""
+        """Enable/disable PIN gating and set or clear the PIN digest.
+
+        Disabling clears the stored digest; enabling without typing a new
+        PIN keeps the existing digest when one is already stored.
+        """
         errors: dict[str, str] = {}
         current = {**self.config_entry.data, **self.config_entry.options}
 
         if user_input is not None:
-            self._cloud_region = user_input.get(CONF_CLOUD_REGION, "cn")
-            try:
-                await self._async_start_qr_session()
-            except CloudAuthError:
-                errors["base"] = "cloud_auth_failed"
-            else:
-                return await self.async_step_cloud_qr()
+            enabled = bool(user_input.get(CONF_PIN_ENABLED, False))
+            pin_text = str(user_input.get("pin", "") or "").strip()
+            updates: dict[str, Any] = {}
+            if enabled and pin_text:
+                if not is_valid_pin_format(pin_text):
+                    errors["pin"] = "pin_invalid"
+                else:
+                    record = new_pin_record(pin_text)
+                    updates[CONF_PIN_SALT] = record["pin_salt"]
+                    updates[CONF_PIN_HASH] = record["pin_hash"]
+            if enabled and not pin_text and not errors:
+                if not current.get(CONF_PIN_HASH):
+                    errors["pin"] = "pin_required"
+            if not errors:
+                updates[CONF_PIN_ENABLED] = enabled
+                if not enabled:
+                    updates[CONF_PIN_SALT] = ""
+                    updates[CONF_PIN_HASH] = ""
+                return self._async_save_options(updates)
 
         schema = vol.Schema(
             {
                 vol.Required(
-                    CONF_CLOUD_REGION,
-                    default=current.get(CONF_CLOUD_REGION, self._cloud_region),
-                ): vol.In(["cn", "sg", "de", "us", "ru", "i2"]),
+                    CONF_PIN_ENABLED,
+                    default=bool(current.get(CONF_PIN_ENABLED, False)),
+                ): bool,
+                vol.Optional("pin", default=""): TextSelector(
+                    TextSelectorConfig(type=TextSelectorType.PASSWORD)
+                ),
             }
         )
         return self.async_show_form(
-            step_id="cloud_auth", data_schema=schema, errors=errors
+            step_id="pin_settings", data_schema=schema, errors=errors
         )
-
-    async def async_step_cloud_qr(
-        self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
-        """Step 2: display the QR code + login link and wait for the phone scan.
-
-        A progress step renders only a spinner, so the QR has to be shown on a
-        regular form.  Submitting the form (after scanning) switches to
-        ``cloud_qr_wait``, which spins until the long-poll confirms the login.
-        """
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            if self._qr_creds is not None:
-                return await self.async_step_cloud_finish()
-            return await self.async_step_cloud_qr_wait()
-        if self._qr_expired_notice:
-            self._qr_expired_notice = False
-            errors["base"] = "cloud_qr_expired"
-        return self._async_show_qr_form(errors)
-
-    async def async_step_cloud_qr_wait(
-        self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
-        """Step 3: spinner while the phone confirmation is in flight."""
-        if self._qr_creds is not None:
-            return self.async_show_progress_done(next_step_id="cloud_finish")
-
-        task = self._qr_poll_task
-        if task is not None and not task.done():
-            return self.async_show_progress(
-                step_id="cloud_qr_wait",
-                progress_action="wait_qr",
-                progress_task=task,
-            )
-
-        # The polling budget ran out without a confirmation: hand out a fresh QR
-        # instead of aborting the flow.
-        try:
-            await self._async_start_qr_session()
-        except CloudAuthError:
-            return self.async_abort(reason="cloud_qr_timeout")
-        self._qr_expired_notice = True
-        return self.async_show_progress_done(next_step_id="cloud_qr")
-
-    async def async_step_cloud_finish(
-        self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
-        """Step 3: persist Xiaomi Cloud credentials after QR confirmation."""
-        creds = self._qr_creds
-        if creds is None:
-            return self.async_abort(reason="cloud_qr_timeout")
-
-        session = async_get_clientsession(self.hass)
-        creds.region = self._cloud_region
-        mac = str(self.config_entry.data.get(CONF_MAC, ""))
-        did = ""
-        try:
-            client = XiaomiScaleCloudClient(session, creds)
-            did = await client.find_scale_did(mac) or ""
-        except CloudAuthError:
-            did = ""
-
-        new_opts = dict(self.config_entry.options)
-        new_opts[CONF_CLOUD_ENABLED] = True
-        new_opts[CONF_CLOUD_USER_ID] = creds.user_id
-        new_opts[CONF_CLOUD_SERVICE_TOKEN] = creds.service_token
-        new_opts[CONF_CLOUD_SSECURITY] = creds.ssecurity
-        new_opts[CONF_CLOUD_DID] = did
-        new_opts[CONF_CLOUD_REGION] = self._cloud_region
-        return self.async_create_entry(title="", data=new_opts)
-
-    async def async_step_cloud_fetch(
-        self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
-        """Fetch live Mi Home cloud user slots and display current quota."""
-        coordinator = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
-        if coordinator is None:
-            return self.async_abort(reason="not_loaded")
-
-        if user_input is not None:
-            return await self.async_step_cloud_bind()
-
-        errors: dict[str, str] = {}
-        slots_text = "-"
-        used = 0
-        try:
-            mi_users: list[CloudMember] = await coordinator.async_fetch_cloud_slots()
-            used = len(mi_users)
-            slots_text = (
-                "\n".join(
-                    f"- #{u.account_code}: {u.name} ({u.account_id}, {int(u.height)} cm)"
-                    for u in mi_users
-                )
-                or "-"
-            )
-        except Exception:  # noqa: BLE001
-            errors["base"] = "cloud_sync_failed"
-
-        return self.async_show_form(
-            step_id="cloud_fetch",
-            data_schema=vol.Schema({}),
-            errors=errors,
-            description_placeholders={
-                "used": str(used),
-                "max_mi": str(6),
-                "slots": slots_text,
-            },
-        )
-
-    async def async_step_cloud_bind(
-        self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
-        """Bind each HAOS household member to a Mi Home cloud slot (1-to-1)."""
-        coordinator = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
-        if coordinator is None:
-            return self.async_abort(reason="not_loaded")
-
-        errors: dict[str, str] = {}
-        try:
-            mi_users = await coordinator.async_fetch_cloud_slots()
-        except Exception:  # noqa: BLE001
-            mi_users = list(coordinator._cached_cloud_members)
-            errors["base"] = "cloud_sync_failed"
-
-        mi_choices: dict[str, str] = {"": "/"}
-        for u in mi_users:
-            mi_choices[u.account_id] = f"{u.name} (#{u.account_code})"
-
-        current_bindings = coordinator.get_cloud_bindings()
-        key_to_member = {
-            f"{m.name} (ID {m.profile_id}, #{m.member_id[:4]})": m
-            for m in coordinator.members
-        }
-        if user_input is not None:
-            new_bindings: dict[str, str] = {}
-            seen_mi: set[str] = set()
-            conflict = False
-            for field_key, m in key_to_member.items():
-                chosen_mi = str(user_input.get(field_key, "") or "")
-                if not chosen_mi:
-                    continue
-                if chosen_mi in seen_mi:
-                    conflict = True
-                    break
-                seen_mi.add(chosen_mi)
-                new_bindings[m.member_id] = chosen_mi
-            if conflict:
-                errors["base"] = "cloud_bind_conflict"
-            else:
-                new_opts = dict(self.config_entry.options)
-                new_opts[CONF_CLOUD_BINDINGS] = new_bindings
-                return self.async_create_entry(title="", data=new_opts)
-
-        schema_dict: dict[Any, Any] = {}
-        for field_key, m in key_to_member.items():
-            cur = current_bindings.get(m.member_id, "")
-            default_val = cur if cur in mi_choices else ""
-            schema_dict[vol.Optional(field_key, default=default_val)] = vol.In(
-                mi_choices
-            )
-
-        return self.async_show_form(
-            step_id="cloud_bind",
-            data_schema=vol.Schema(schema_dict),
-            errors=errors,
-            description_placeholders={
-                "ha_count": str(len(coordinator.members)),
-                "mi_count": str(len(mi_users)),
-            },
-        )
-
-    async def async_step_cloud_sync_menu(
-        self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
-        """Choose sync direction: Mi Home -> HAOS or HAOS -> Mi Home."""
-        return self.async_show_menu(
-            step_id="cloud_sync_menu",
-            menu_options=["cloud_sync_mi_to_ha", "cloud_sync_ha_to_mi"],
-        )
-
-    async def async_step_cloud_sync_mi_to_ha(
-        self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
-        """Sync selected paired rows from Mi Home Cloud -> HAOS."""
-        return await self._async_step_cloud_sync_direction("mi_to_ha", user_input)
-
-    async def async_step_cloud_sync_ha_to_mi(
-        self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
-        """Sync selected paired rows from HAOS -> Mi Home Cloud."""
-        return await self._async_step_cloud_sync_direction("ha_to_mi", user_input)
-
-    async def _async_step_cloud_sync_direction(
-        self, direction: str, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
-        """Render paired sync table (HAOS | MiHome | Sync | Overwrite) and execute."""
-        coordinator = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
-        if coordinator is None:
-            return self.async_abort(reason="not_loaded")
-
-        errors: dict[str, str] = {}
-        try:
-            mi_users = await coordinator.async_fetch_cloud_slots()
-        except Exception:  # noqa: BLE001
-            mi_users = list(coordinator._cached_cloud_members)
-            errors["base"] = "cloud_sync_failed"
-
-        pairs = build_sync_pairs(
-            coordinator.members, mi_users, coordinator.get_cloud_bindings()
-        )
-        step_id = (
-            "cloud_sync_mi_to_ha"
-            if direction == "mi_to_ha"
-            else "cloud_sync_ha_to_mi"
-        )
-
-        if user_input is not None and not errors:
-            sync_keys = list(user_input.get("sync_pairs") or [])
-            overwrite_keys = list(user_input.get("overwrite_pairs") or [])
-            try:
-                await coordinator.async_cloud_sync_pairs(
-                    direction=direction,
-                    selected_keys=sync_keys,
-                    overwrite_keys=overwrite_keys,
-                )
-                return self.async_create_entry(
-                    title="", data=dict(self.config_entry.options)
-                )
-            except CloudSlotLimitError:
-                errors["base"] = "cloud_slot_limit"
-            except CloudAuthError:
-                errors["base"] = "cloud_slot_stale"
-            except ValueError:
-                errors["base"] = "cloud_no_selection"
-            except Exception:  # noqa: BLE001
-                errors["base"] = "cloud_sync_failed"
-
-        # Filter rows relevant to this direction
-        relevant = [
-            p
-            for p in pairs
-            if (direction == "mi_to_ha" and p.mi_account_id is not None)
-            or (direction == "ha_to_mi" and p.ha_member_id is not None)
-        ]
-        options = [
-            SelectOptionDict(value=p.pair_key, label=p.label) for p in relevant
-        ]
-        default_sync = [
-            p.pair_key
-            for p in relevant
-            if p.ha_member_id is not None and p.mi_account_id is not None
-        ]
-        selector = SelectSelector(
-            SelectSelectorConfig(
-                options=options,
-                multiple=True,
-                mode=SelectSelectorMode.LIST,
-            )
-        )
-        schema = vol.Schema(
-            {
-                vol.Required("sync_pairs", default=default_sync): selector,
-                vol.Optional("overwrite_pairs", default=[]): selector,
-            }
-        )
-        return self.async_show_form(
-            step_id=step_id,
-            data_schema=schema,
-            errors=errors,
-            description_placeholders={
-                "ha_used": str(len(coordinator.members)),
-                "ha_max": str(MAX_MEMBERS),
-                "mi_used": str(len(mi_users)),
-                "mi_max": str(6),
-            },
-        )
-
-    async def async_step_cloud_disable(
-        self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
-        """Disable Xiaomi Cloud sync and return to 100% local BLE."""
-        new_opts = dict(self.config_entry.options)
-        for key in (
-            CONF_CLOUD_ENABLED,
-            CONF_CLOUD_USER_ID,
-            CONF_CLOUD_SERVICE_TOKEN,
-            CONF_CLOUD_SSECURITY,
-            CONF_CLOUD_DID,
-        ):
-            new_opts.pop(key, None)
-        return self.async_create_entry(title="", data=new_opts)

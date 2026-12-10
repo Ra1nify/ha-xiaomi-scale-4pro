@@ -54,7 +54,7 @@
           "data": {
             "name": "Name",
             "height": "Height (cm)",
-            "age": "Age",
+            "birthdate": "Date of birth",
             "sex": "Sex",
             "profile_id": "Scale Profile ID (0 = auto)",
             "reference_weight": "Reference Weight (kg, 0 = auto)",
@@ -67,7 +67,7 @@
           "data": {
             "name": "Name",
             "height": "Height (cm)",
-            "age": "Age",
+            "birthdate": "Date of birth",
             "sex": "Sex",
             "profile_id": "Scale Profile ID (0 = auto)",
             "reference_weight": "Reference Weight (kg, 0 = auto)",
@@ -78,6 +78,9 @@
       "abort": {
         "max_members_reached": "Member limit (16) reached.",
         "reconfigure_successful": "Member updated."
+      },
+      "error": {
+        "profile_id_taken": "This scale profile slot is already in use."
       }
     }
   },
@@ -92,7 +95,9 @@
           "cloud_bind": "Bind Cloud Users",
           "cloud_sync_menu": "Sync Cloud Data",
           "cloud_auth": "Cloud QR Auth",
-          "cloud_disable": "Disable Cloud Sync"
+          "cloud_disable": "Disable Cloud Sync",
+          "pin_settings": "PIN protection",
+          "cloud_credentials": "Fetch BLE credentials"
         }
       },
       "settings": {
@@ -149,6 +154,22 @@
       },
       "cloud_disable": {
         "title": "Cloud Sync Disabled"
+      },
+      "pin_settings": {
+        "title": "PIN protection",
+        "description": "Require a PIN for mutating operations in the panel and services.",
+        "data": {
+          "pin_enabled": "Enable PIN protection",
+          "pin": "PIN (leave blank to keep current)"
+        }
+      },
+      "cloud_credentials": {
+        "title": "Fetch BLE credentials",
+        "description": "Fetched from Xiaomi Cloud for this scale:\n\n- BLE token: {token_hint}\n- Beaconkey: {beaconkey_hint}\n\nSelect which credentials to save (overwrites current values).",
+        "data": {
+          "use_token": "Save BLE token",
+          "use_beaconkey": "Save beaconkey"
+        }
       }
     },
     "progress": {
@@ -163,70 +184,421 @@
       "cloud_slot_stale": "Bound cloud slot missing. Re-fetch and re-bind.",
       "cloud_bind_conflict": "Duplicate Mi Home binding.",
       "cloud_no_selection": "Select at least one row.",
-      "cloud_sync_failed": "Cloud sync failed."
+      "cloud_sync_failed": "Cloud sync failed.",
+      "pin_required": "Set a PIN first or keep the existing one.",
+      "pin_invalid": "PIN must be 4-32 characters.",
+      "credentials_not_found": "No BLE credentials were returned by Xiaomi Cloud for this scale."
     },
     "abort": {
       "cloud_qr_timeout": "QR login timed out.",
       "not_loaded": "Integration not loaded."
     }
   },
+  "services": {
+    "assign_record": {
+      "name": "Assign weigh-in record",
+      "description": "Manually archive or reassign a weigh-in from the logcat to a household member or Guest.",
+      "fields": {
+        "target": {
+          "name": "Target person",
+          "description": "Member name, member_id, or \"guest\"."
+        },
+        "log_id": {
+          "name": "Log ID",
+          "description": "Optional log_id from sensor.weigh_in_log attributes (defaults to the most recent weigh-in)."
+        },
+        "log_ids": {
+          "name": "Log IDs (batch)",
+          "description": "List of log_id values for batch assignment (overrides log_id)."
+        },
+        "pin": {
+          "name": "PIN",
+          "description": "PIN required when PIN protection is enabled."
+        },
+        "mac": {
+          "name": "Scale MAC address",
+          "description": "Optional MAC address if you have multiple scales configured."
+        }
+      }
+    },
+    "get_history": {
+      "name": "Query member weigh-in history",
+      "description": "Return current state, trend metrics, and historical records for a household member.",
+      "fields": {
+        "member": {
+          "name": "Household member",
+          "description": "Member name or member_id."
+        },
+        "start_time": {
+          "name": "Start Unix timestamp",
+          "description": "Return records at or after this time."
+        },
+        "end_time": {
+          "name": "End Unix timestamp",
+          "description": "Return records at or before this time."
+        },
+        "index": {
+          "name": "Record index (0 = latest)",
+          "description": "Return a single record by newest-first index."
+        },
+        "limit": {
+          "name": "Max records",
+          "description": "Maximum number of records to return."
+        },
+        "format": {
+          "name": "Output format",
+          "description": "json returns structured records; csv returns CSV text in the csv field."
+        },
+        "mac": {
+          "name": "Scale MAC address",
+          "description": "Optional MAC address if you have multiple scales configured."
+        }
+      }
+    },
+    "get_logcat": {
+      "name": "Query unified weigh-in log",
+      "description": "Return logcat entries across all members/guests with filters and pagination.",
+      "fields": {
+        "member": {
+          "name": "Member",
+          "description": "Member name/member_id, \"guest\", \"small_object\", or omit for all."
+        },
+        "ambiguous_only": {
+          "name": "Ambiguous only",
+          "description": "Only return entries whose identification was ambiguous."
+        },
+        "start_time": {
+          "name": "Start Unix timestamp",
+          "description": "Return entries at or after this time."
+        },
+        "end_time": {
+          "name": "End Unix timestamp",
+          "description": "Return entries at or before this time."
+        },
+        "offset": {
+          "name": "Offset",
+          "description": "Pagination offset (newest first)."
+        },
+        "limit": {
+          "name": "Max entries",
+          "description": "Maximum entries to return (max 500)."
+        },
+        "mac": {
+          "name": "Scale MAC address",
+          "description": "Optional MAC address if you have multiple scales configured."
+        }
+      }
+    },
+    "delete_record": {
+      "name": "Delete weigh-in record",
+      "description": "Delete one weigh-in from the logcat and the owner's history by log_id, or by member and timestamp.",
+      "fields": {
+        "log_id": {
+          "name": "Log ID",
+          "description": "Log ID from sensor.weigh_in_log attributes."
+        },
+        "member": {
+          "name": "Member",
+          "description": "Member name or member_id (required with timestamp when log_id is omitted)."
+        },
+        "timestamp": {
+          "name": "Timestamp",
+          "description": "Weigh-in Unix timestamp (required with member when log_id is omitted)."
+        },
+        "pin": {
+          "name": "PIN",
+          "description": "PIN required when PIN protection is enabled."
+        },
+        "mac": {
+          "name": "Scale MAC address",
+          "description": "Optional MAC address if you have multiple scales configured."
+        }
+      }
+    },
+    "clear_history": {
+      "name": "Clear weigh-in history",
+      "description": "Permanently delete all stored weigh-ins for one member, or for guest.",
+      "fields": {
+        "member": {
+          "name": "Member",
+          "description": "Member name or member_id, or \"guest\" to clear the guest log."
+        },
+        "pin": {
+          "name": "PIN",
+          "description": "PIN required when PIN protection is enabled."
+        },
+        "mac": {
+          "name": "Scale MAC address",
+          "description": "Optional MAC address if you have multiple scales configured."
+        }
+      }
+    },
+    "merge_members": {
+      "name": "Merge members",
+      "description": "Merge two or more members' records into a new member and remove the source members.",
+      "fields": {
+        "sources": {
+          "name": "Source members",
+          "description": "Member names or member_ids to merge (at least two)."
+        },
+        "name": {
+          "name": "New member name",
+          "description": "Display name for the merged member (may duplicate an existing name)."
+        },
+        "height": {
+          "name": "Height (cm)",
+          "description": "Height of the new member."
+        },
+        "sex": {
+          "name": "Sex",
+          "description": "Sex of the new member."
+        },
+        "birthdate": {
+          "name": "Date of birth",
+          "description": "Date of birth of the new member (YYYY-MM-DD)."
+        },
+        "profile_id": {
+          "name": "Scale profile slot",
+          "description": "Scale profile slot (0 = automatic, 1-16; slots of merged sources may be reused)."
+        },
+        "delete_sources": {
+          "name": "Delete source members",
+          "description": "Delete source member profiles after merging (default true)."
+        },
+        "pin": {
+          "name": "PIN",
+          "description": "PIN required when PIN protection is enabled."
+        },
+        "mac": {
+          "name": "Scale MAC address",
+          "description": "Optional MAC address if you have multiple scales configured."
+        }
+      }
+    },
+    "cloud_sync": {
+      "name": "Sync with Xiaomi Cloud",
+      "description": "Bi-directionally sync members and weigh-in records with Mi Home Cloud (requires Cloud Sync authorization).",
+      "fields": {
+        "direction": {
+          "name": "Sync direction",
+          "description": "both, mi_to_ha (Mi Home to HA), or ha_to_mi (HA to Mi Home)."
+        },
+        "write_mode": {
+          "name": "Write mode",
+          "description": "merge (append missing records) or overwrite (replace target records)."
+        },
+        "member": {
+          "name": "Specific HA member (optional)",
+          "description": "Limit the sync to this member."
+        },
+        "pin": {
+          "name": "PIN",
+          "description": "PIN required when PIN protection is enabled."
+        },
+        "mac": {
+          "name": "Scale MAC address",
+          "description": "Optional MAC address if you have multiple scales configured."
+        }
+      }
+    }
+  },
   "entity": {
     "sensor": {
-      "weight": { "name": "Weight" },
-      "live_weight": { "name": "Live weight" },
-      "measure_status": { "name": "Measurement status" },
-      "last_person": { "name": "Last person" },
-      "weigh_in_log": { "name": "Weigh-in logcat" },
-      "guest_weight": { "name": "Guest weight" },
-      "small_object_weight": { "name": "Small object weight" },
-      "pet_weight": { "name": "Pet weight" },
-      "baby_weight": { "name": "Baby weight" },
-      "balance_duration": { "name": "Balance duration" },
-      "heart_rate": { "name": "Heart rate" },
-      "impedance_low": { "name": "Impedance (50 kHz)" },
-      "impedance_high": { "name": "Impedance (250 kHz)" },
-      "battery_status": { "name": "Battery status" },
-      "offline_records_count": { "name": "Offline records" },
-      "signal_strength": { "name": "Signal strength" },
-      "bmi": { "name": "BMI" },
-      "body_fat": { "name": "Body fat" },
-      "muscle_mass": { "name": "Muscle mass" },
-      "water": { "name": "Water" },
-      "bone_mass": { "name": "Bone mass" },
-      "bmr": { "name": "Basal metabolic rate" },
-      "visceral_fat": { "name": "Visceral fat" },
-      "protein": { "name": "Protein" },
-      "lean_body_mass": { "name": "Lean body mass" },
-      "ideal_weight": { "name": "Ideal weight" },
-      "metabolic_age": { "name": "Metabolic age" },
-      "body_score": { "name": "Body score" },
-      "body_type": { "name": "Body type" },
-      "weight_change": { "name": "Weight change" },
-      "body_fat_change": { "name": "Body fat change" },
-      "weight_7d_avg": { "name": "7-day average weight" },
-      "weight_30d_change": { "name": "30-day weight change" },
-      "trend_direction": { "name": "Weight trend" },
-      "weight_control": { "name": "Weight control" },
-      "fat_control": { "name": "Fat control" },
-      "muscle_control": { "name": "Muscle control" },
-      "last_weigh_in": { "name": "Last weigh-in" },
-      "summary": { "name": "Summary" }
+      "weight": {
+        "name": "Weight"
+      },
+      "live_weight": {
+        "name": "Live weight"
+      },
+      "measure_status": {
+        "name": "Measurement status",
+        "state": {
+          "prepare": "Prepare",
+          "measuring": "Measuring",
+          "locked": "Locked",
+          "heart_rate": "Heart rate",
+          "overweight": "Overweight",
+          "timeout": "Timeout",
+          "small_object": "Small object",
+          "passive_only": "Passive BLE only",
+          "released_for_mi_home": "Released for Mi Home"
+        }
+      },
+      "last_person": {
+        "name": "Last person"
+      },
+      "weigh_in_log": {
+        "name": "Weigh-in logcat"
+      },
+      "guest_weight": {
+        "name": "Guest weight"
+      },
+      "small_object_weight": {
+        "name": "Small object weight"
+      },
+      "pet_weight": {
+        "name": "Pet weight"
+      },
+      "baby_weight": {
+        "name": "Baby weight"
+      },
+      "balance_duration": {
+        "name": "Balance duration"
+      },
+      "heart_rate": {
+        "name": "Heart rate"
+      },
+      "impedance_low": {
+        "name": "Impedance (50 kHz)"
+      },
+      "impedance_high": {
+        "name": "Impedance (250 kHz)"
+      },
+      "battery_status": {
+        "name": "Battery status",
+        "state": {
+          "full": "Full",
+          "low": "Low",
+          "empty": "Empty"
+        }
+      },
+      "offline_records_count": {
+        "name": "Offline records"
+      },
+      "signal_strength": {
+        "name": "Signal strength"
+      },
+      "bmi": {
+        "name": "BMI"
+      },
+      "body_fat": {
+        "name": "Body fat"
+      },
+      "muscle_mass": {
+        "name": "Muscle mass"
+      },
+      "water": {
+        "name": "Water"
+      },
+      "bone_mass": {
+        "name": "Bone mass"
+      },
+      "bmr": {
+        "name": "Basal metabolic rate"
+      },
+      "visceral_fat": {
+        "name": "Visceral fat"
+      },
+      "protein": {
+        "name": "Protein"
+      },
+      "lean_body_mass": {
+        "name": "Lean body mass"
+      },
+      "ideal_weight": {
+        "name": "Ideal weight"
+      },
+      "metabolic_age": {
+        "name": "Metabolic age"
+      },
+      "body_score": {
+        "name": "Body score"
+      },
+      "body_type": {
+        "name": "Body type",
+        "state": {
+          "lean": "Lean",
+          "underweight": "Underweight",
+          "invisibly_obese": "Skinny fat",
+          "slim_muscular": "Slim muscular",
+          "slim": "Slim",
+          "fit": "Fit",
+          "muscular": "Muscular",
+          "overweight": "Overweight",
+          "athletic": "Athletic",
+          "obese": "Obese"
+        }
+      },
+      "weight_change": {
+        "name": "Weight change"
+      },
+      "body_fat_change": {
+        "name": "Body fat change"
+      },
+      "weight_7d_avg": {
+        "name": "7-day average weight"
+      },
+      "weight_30d_change": {
+        "name": "30-day weight change"
+      },
+      "trend_direction": {
+        "name": "Weight trend",
+        "state": {
+          "up": "Up",
+          "down": "Down",
+          "stable": "Stable"
+        }
+      },
+      "weight_control": {
+        "name": "Weight control"
+      },
+      "fat_control": {
+        "name": "Fat control"
+      },
+      "muscle_control": {
+        "name": "Muscle control"
+      },
+      "last_weigh_in": {
+        "name": "Last weigh-in"
+      },
+      "summary": {
+        "name": "Summary"
+      }
     },
     "binary_sensor": {
-      "stabilized": { "name": "Stabilized" }
+      "stabilized": {
+        "name": "Stabilized"
+      }
     },
     "select": {
-      "scale_unit": { "name": "Display unit" },
-      "work_mode": { "name": "Work mode" }
+      "scale_unit": {
+        "name": "Display unit",
+        "state": {
+          "kg": "kg",
+          "lb": "lb",
+          "jin": "Jin"
+        }
+      },
+      "work_mode": {
+        "name": "Work mode",
+        "state": {
+          "regular": "Regular",
+          "baby": "Baby",
+          "balance": "Balance",
+          "visitor": "Visitor",
+          "once": "Once",
+          "pet_hold": "Pet hold"
+        }
+      }
     },
     "switch": {
-      "heart_rate_switch": { "name": "Heart rate measurement" },
-      "fast_reconnection": { "name": "Fast reconnection" },
-      "active_gatt": { "name": "Active GATT" }
+      "heart_rate_switch": {
+        "name": "Heart rate measurement"
+      },
+      "fast_reconnection": {
+        "name": "Fast reconnection"
+      },
+      "active_gatt": {
+        "name": "Active GATT"
+      }
     },
     "button": {
-      "release_bluetooth": { "name": "Release Bluetooth (5 min)" },
-      "cloud_sync": { "name": "Sync Xiaomi Cloud" }
+      "release_bluetooth": {
+        "name": "Release Bluetooth (5 min)"
+      },
+      "cloud_sync": {
+        "name": "Sync Xiaomi Cloud"
+      }
     }
   }
 }

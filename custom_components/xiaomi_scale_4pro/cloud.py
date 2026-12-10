@@ -135,6 +135,19 @@ def _birth_ms_from_age(age: int) -> int:
     return int(datetime(year, 1, 1, tzinfo=timezone.utc).timestamp() * 1000)
 
 
+def birth_ms_from_birthdate(birthdate: Any) -> int:
+    """Return the exact birth timestamp (ms) for a date/datetime birthdate."""
+    born = datetime(
+        birthdate.year, birthdate.month, birthdate.day, tzinfo=timezone.utc
+    )
+    return int(born.timestamp() * 1000)
+
+
+def birthdate_from_ms(birth_ms: int) -> Any:
+    """Return the UTC calendar date encoded by a Mi Home birth timestamp."""
+    return datetime.fromtimestamp(birth_ms / 1000.0, tz=timezone.utc).date()
+
+
 @dataclass(frozen=True)
 class CloudSyncPair:
     """One paired row between an HAOS member and a Mi Home cloud user."""
@@ -401,16 +414,54 @@ class XiaomiScaleCloudClient:
             raise CloudAuthError(f"API {uri} error {res.get('code')}: {res.get('message')}")
         return res.get("result")
 
-    async def find_scale_did(self, mac: str) -> str | None:
-        """Discover the cloud device ID (did) matching the scale MAC."""
+    async def find_scale_device(self, mac: str) -> tuple[str, dict[str, Any]] | None:
+        """Return (did, raw device entry) for the scale MAC, or None."""
         norm_mac = mac.strip().upper()
         result = await self.request(
             "/v2/home/device_list_page", {"getVirtualModel": False, "getHuamiDevices": 0}
         )
         for dev in (result or {}).get("list", []):
             if str(dev.get("mac", "")).upper() == norm_mac:
-                return str(dev.get("did", ""))
+                return str(dev.get("did", "")), dev
         return None
+
+    async def find_scale_did(self, mac: str) -> str | None:
+        """Discover the cloud device ID (did) matching the scale MAC."""
+        found = await self.find_scale_device(mac)
+        return found[0] if found else None
+
+    async def fetch_scale_credentials(self, mac: str) -> dict[str, Any]:
+        """Fetch BLE credentials for the scale from Xiaomi Cloud.
+
+        Combines the device-list ``token`` field (GATT auth token, when the
+        cloud returns it for this device) with the dedicated
+        ``blt_get_beaconkey`` endpoint keyed by did (the same mechanism HA
+        core's xiaomi_ble cloud auth uses).  Returns whichever of
+        ``did``/``token``/``beaconkey`` could be obtained; an empty dict
+        means the device was not found in this account/region.
+        """
+        found = await self.find_scale_device(mac)
+        if not found:
+            return {}
+        did, entry = found
+        credentials: dict[str, Any] = {"did": did}
+        token = str(entry.get("token") or "").strip().lower()
+        if token:
+            credentials["token"] = token
+        if did:
+            try:
+                key_result = await self.request(
+                    "/v2/device/blt_get_beaconkey", {"did": did, "pdid": 1}
+                )
+            except CloudAuthError:
+                raise
+            except Exception:  # noqa: BLE001
+                # Beaconkey is best-effort: a token may still be usable.
+                key_result = None
+            beaconkey = str((key_result or {}).get("beaconkey") or "").strip().lower()
+            if beaconkey:
+                credentials["beaconkey"] = beaconkey
+        return credentials
 
     async def get_user_list(self) -> list[CloudMember]:
         """Fetch Mi Home scale user list (/eco/scale/account/list)."""
@@ -447,9 +498,14 @@ class XiaomiScaleCloudClient:
         age: int,
         sex: str,
         weight_target: float | None = None,
+        birthdate: Any = None,
     ) -> CloudMember:
         """Create a new Mi Home sub-user and allocate its scale accountCode."""
-        birth_ms = _birth_ms_from_age(age)
+        birth_ms = (
+            birth_ms_from_birthdate(birthdate)
+            if birthdate is not None
+            else _birth_ms_from_age(age)
+        )
         sex_code = 2 if sex == SEX_FEMALE else 1
         payload = {
             "uid": self._creds.user_id,
@@ -494,8 +550,14 @@ class XiaomiScaleCloudClient:
         age: int,
         sex: str,
         weight_target: float | None = None,
+        birthdate: Any = None,
     ) -> None:
         """Update an existing Mi Home user profile."""
+        birth_ms = (
+            birth_ms_from_birthdate(birthdate)
+            if birthdate is not None
+            else _birth_ms_from_age(age)
+        )
         await self.request(
             "/eco/scale/account/update",
             {
@@ -504,7 +566,7 @@ class XiaomiScaleCloudClient:
                 "deviceId": self._creds.did,
                 "name": name,
                 "height": str(int(height)),
-                "birth": str(_birth_ms_from_age(age)),
+                "birth": str(birth_ms),
                 "sex": "2" if sex == SEX_FEMALE else "1",
                 "weightTarget": str(round(weight_target, 1)) if weight_target else "60",
             },

@@ -7,22 +7,11 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.device_registry import CONNECTION_BLUETOOTH, DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import CLOUD_SYNC_MERGE, DOMAIN, MANUFACTURER, MODEL_ID, MODEL_NAME
+from .const import CLOUD_SYNC_MERGE, DOMAIN
 from .coordinator import Scale4ProCoordinator
-
-
-def _main_device_info(mac: str) -> DeviceInfo:
-    suffix = mac[-5:].replace(":", "")
-    return DeviceInfo(
-        identifiers={(DOMAIN, mac)},
-        connections={(CONNECTION_BLUETOOTH, mac)},
-        manufacturer=MANUFACTURER,
-        model=MODEL_ID,
-        name=f"{MODEL_NAME} {suffix}",
-    )
+from .entity_helpers import main_device_info
 
 
 async def async_setup_entry(
@@ -49,7 +38,9 @@ class Scale4ProReleaseBluetoothButton(ButtonEntity):
     def __init__(self, coordinator: Scale4ProCoordinator) -> None:
         self._coordinator = coordinator
         self._attr_unique_id = f"{coordinator.mac}_release_bluetooth"
-        self._attr_device_info = _main_device_info(coordinator.mac)
+        self._attr_device_info = main_device_info(
+            coordinator.mac, coordinator.language
+        )
 
     async def async_press(self) -> None:
         """Immediately disconnect GATT and yield BLE to Mi Home App for 5 minutes."""
@@ -67,7 +58,9 @@ class Scale4ProCloudSyncButton(ButtonEntity):
     def __init__(self, coordinator: Scale4ProCoordinator) -> None:
         self._coordinator = coordinator
         self._attr_unique_id = f"{coordinator.mac}_cloud_sync"
-        self._attr_device_info = _main_device_info(coordinator.mac)
+        self._attr_device_info = main_device_info(
+            coordinator.mac, coordinator.language
+        )
 
     async def async_press(self) -> None:
         """Execute bi-directional cloud sync in merge mode."""
