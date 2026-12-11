@@ -59,10 +59,15 @@ EIID_BALANCE_MEASURE = 2
 EIID_PET_HOLD_MEASURE = 3
 
 SIID_DEVICE_CONTROL = 13
-PIID_BATTERY = 10
 EIID_UNIT_STATUS = 1
 
-SIID_BATTERY_EVENT = 15
+# Official MIOT spec (xiaomi.scales.s401): service 15 "battery" carries the
+# readable battery-level property 1107 (0=Fully, 1=Low, 2=Exhausted) and the
+# low-battery event 1001.  NB: service 13 property 10 is also named
+# "battery" but has no read access (sync-info snapshot only) and the device
+# silently ignores get-prop requests containing it.
+SIID_BATTERY = 15
+PIID_BATTERY_LEVEL = 1107
 EIID_BATTERY_STATUS = 1001
 
 
@@ -134,7 +139,11 @@ def parse_cmtp_payload(plaintext: bytes) -> ScaleGattEvent:
                     sw_ver = str(val)
                 elif siid == SIID_DEVICE_INFO and piid == PIID_SERIAL_NUMBER:
                     sn = str(val)
-                elif siid == SIID_DEVICE_CONTROL and piid == PIID_BATTERY:
+                elif siid == SIID_BATTERY and piid == PIID_BATTERY_LEVEL:
+                    batt = _safe_int(val)
+                elif siid == SIID_DEVICE_CONTROL and piid == 10:
+                    # Sync-info battery snapshot (no direct read access);
+                    # accept it if it ever arrives via a sync reply.
                     batt = _safe_int(val)
                 elif siid == SIID_SCALE_SETTINGS and piid == PIID_UNIT:
                     unit = _safe_int(val)
@@ -157,7 +166,7 @@ def parse_cmtp_payload(plaintext: bytes) -> ScaleGattEvent:
                     EIID_COUNT: "offline_count",
                 }.get(msg.iid, "raw")
                 return ScaleGattEvent(type=kind, plaintext=plaintext, miot=msg)
-            if msg.siid == SIID_BATTERY_EVENT and msg.iid == EIID_BATTERY_STATUS:
+            if msg.siid == SIID_BATTERY and msg.iid == EIID_BATTERY_STATUS:
                 batt_val = next(iter(msg.values.values()), None)
                 return ScaleGattEvent(
                     type="battery",
@@ -458,9 +467,9 @@ class Scale4ProSession:
         )
 
     async def read_battery(self, timeout: float = 4.0) -> int | None:
-        """Read 4 Pro battery status enum (0=Full, 1=Low, 2=Empty; siid=13, piid=10)."""
+        """Read battery level enum (0=Fully, 1=Low, 2=Exhausted; siid=15, piid=1107)."""
         event = await self._get_properties(
-            [(SIID_DEVICE_CONTROL, PIID_BATTERY)], timeout=timeout
+            [(SIID_BATTERY, PIID_BATTERY_LEVEL)], timeout=timeout
         )
         if event is None:
             return None
