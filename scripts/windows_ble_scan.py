@@ -137,7 +137,7 @@ async def main() -> None:
             print(f"{stamp} adv addr={device.address} rssi={adv.rssi} len={len(raw)} DECRYPT-FAIL raw={raw[:16].hex()}", flush=True)
             return
         if plain == b"":
-            print(f"{stamp} adv addr={device.address} rssi={adv.rssi} len={len(raw)} idle/wakeup", flush=True)
+            print(f"{stamp} adv addr={device.address} rssi={adv.rssi} len={len(raw)} idle/wakeup raw={raw.hex()}", flush=True)
             return
         for meas in decode_objects(plain):
             print(f"{stamp} adv addr={device.address} rssi={adv.rssi} MEASURE {meas}", flush=True)
