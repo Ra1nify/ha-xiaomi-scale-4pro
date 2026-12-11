@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import date
 import json
 import re
 from typing import Any
@@ -21,7 +22,6 @@ from .cloud import (
 from .const import (
     CLOUD_SYNC_MERGE,
     CLOUD_SYNC_OVERWRITE,
-    CONF_AGE,
     CONF_BINDKEY,
     CONF_BIRTHDATE,
     CONF_BLE_TOKEN,
@@ -217,7 +217,12 @@ class CloudSyncMixin:
                             mi_u.birth_ms
                         ).isoformat()
                     else:
-                        member_data[CONF_AGE] = int(mi_u.age)
+                        # Cloud profile carries only an age: store the
+                        # corresponding Jan 1 birthdate, never an age field.
+                        cloud_age = int(mi_u.age or 0) or 30
+                        member_data[CONF_BIRTHDATE] = date(
+                            max(1900, date.today().year - cloud_age), 1, 1
+                        ).isoformat()
                     sub = ConfigSubentry(
                         data=member_data,
                         subentry_type=SUBENTRY_TYPE_MEMBER,

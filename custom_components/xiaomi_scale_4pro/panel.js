@@ -33,6 +33,15 @@ const STRINGS = {
     loadFailed: "Failed to load data.", chooseSources: "Select at least two source members.",
     fillProfile: "Fill name, height and birthdate of the new member.",
     chooseSlot: "Choose a scale profile slot.",
+    members: "Members",
+    addMember: "Add member",
+    edit: "Edit",
+    save: "Save",
+    cancelEdit: "Cancel edit",
+    confirmDeleteMember: "Delete this member profile? Their records stay in the log.",
+    memberSaved: "Member saved.",
+    memberDeleted: "Member deleted.",
+    exportCsv: "Export CSV",
   },
   "zh-Hans": {
     title: "体脂秤数据", refresh: "刷新", data: "记录", merge: "合并用户",
@@ -58,6 +67,15 @@ const STRINGS = {
     loadFailed: "数据加载失败。", chooseSources: "请至少选择两个源成员。",
     fillProfile: "请填写新成员的姓名、身高和出生日期。",
     chooseSlot: "请选择一个秤端档案槽位。",
+    members: "成员",
+    addMember: "添加成员",
+    edit: "编辑",
+    save: "保存",
+    cancelEdit: "取消编辑",
+    confirmDeleteMember: "删除该成员档案？其记录会保留在日志中。",
+    memberSaved: "成员已保存。",
+    memberDeleted: "成员已删除。",
+    exportCsv: "导出 CSV",
   },
   "zh-Hant": {
     title: "體脂秤資料", refresh: "重新整理", data: "記錄", merge: "合併使用者",
@@ -83,6 +101,15 @@ const STRINGS = {
     loadFailed: "資料載入失敗。", chooseSources: "請至少選擇兩個來源成員。",
     fillProfile: "請填寫新成員的姓名、身高和出生日期。",
     chooseSlot: "請選擇一個秤端檔案槽位。",
+    members: "成員",
+    addMember: "新增成員",
+    edit: "編輯",
+    save: "儲存",
+    cancelEdit: "取消編輯",
+    confirmDeleteMember: "刪除該成員檔案？其記錄會保留在日誌中。",
+    memberSaved: "成員已儲存。",
+    memberDeleted: "成員已刪除。",
+    exportCsv: "匯出 CSV",
   },
   fr: {
     title: "Données de la balance", refresh: "Actualiser", data: "Enregistrements", merge: "Fusionner",
@@ -108,6 +135,15 @@ const STRINGS = {
     loadFailed: "Échec du chargement.", chooseSources: "Sélectionnez au moins deux membres sources.",
     fillProfile: "Renseignez nom, taille et date de naissance.",
     chooseSlot: "Choisissez un emplacement de profil.",
+    members: "Membres",
+    addMember: "Ajouter un membre",
+    edit: "Modifier",
+    save: "Enregistrer",
+    cancelEdit: "Annuler la modification",
+    confirmDeleteMember: "Supprimer ce profil ? Ses enregistrements restent dans le journal.",
+    memberSaved: "Membre enregistré.",
+    memberDeleted: "Membre supprimé.",
+    exportCsv: "Exporter CSV",
   },
   ja: {
     title: "体組成計データ", refresh: "更新", data: "記録", merge: "メンバー統合",
@@ -133,6 +169,15 @@ const STRINGS = {
     loadFailed: "読み込みに失敗しました。", chooseSources: "元のメンバーを2件以上選択してください。",
     fillProfile: "新しいメンバーの名前・身長・生年月日を入力してください。",
     chooseSlot: "プロファイルスロットを選択してください。",
+    members: "メンバー",
+    addMember: "メンバーを追加",
+    edit: "編集",
+    save: "保存",
+    cancelEdit: "編集をキャンセル",
+    confirmDeleteMember: "このメンバーを削除しますか？記録はログに残ります。",
+    memberSaved: "メンバーを保存しました。",
+    memberDeleted: "メンバーを削除しました。",
+    exportCsv: "CSV をエクスポート",
   },
   ko: {
     title: "체중계 데이터", refresh: "새로고침", data: "기록", merge: "구성원 병합",
@@ -158,6 +203,15 @@ const STRINGS = {
     loadFailed: "데이터를 불러오지 못했습니다.", chooseSources: "원본 구성원을 2개 이상 선택하세요.",
     fillProfile: "새 구성원의 이름, 키, 생년월일을 입력하세요.",
     chooseSlot: "프로필 슬롯을 선택하세요.",
+    members: "구성원",
+    addMember: "구성원 추가",
+    edit: "수정",
+    save: "저장",
+    cancelEdit: "수정 취소",
+    confirmDeleteMember: "이 구성원을 삭제할까요? 기록은 로그에 유지됩니다.",
+    memberSaved: "구성원을 저장했습니다.",
+    memberDeleted: "구성원을 삭제했습니다.",
+    exportCsv: "CSV 내보내기",
   },
   es: {
     title: "Datos de la báscula", refresh: "Actualizar", data: "Registros", merge: "Fusionar",
@@ -183,6 +237,15 @@ const STRINGS = {
     loadFailed: "Error al cargar los datos.", chooseSources: "Selecciona al menos dos miembros de origen.",
     fillProfile: "Completa nombre, altura y fecha de nacimiento.",
     chooseSlot: "Elige un espacio de perfil.",
+    members: "Miembros",
+    addMember: "Añadir miembro",
+    edit: "Editar",
+    save: "Guardar",
+    cancelEdit: "Cancelar edición",
+    confirmDeleteMember: "¿Eliminar este perfil? Sus registros permanecerán en el registro.",
+    memberSaved: "Miembro guardado.",
+    memberDeleted: "Miembro eliminado.",
+    exportCsv: "Exportar CSV",
   },
 };
 
@@ -224,6 +287,7 @@ class XiaomiScalePanel extends HTMLElement {
     this._mergeStep = 1;
     this._mergeSources = new Set();
     this._mergeSlot = 0;
+    this._editingMemberId = null;
     this._unsubscribe = null;
     this._pinResolver = null;
   }
@@ -301,6 +365,7 @@ class XiaomiScalePanel extends HTMLElement {
         </header>
         <div class="tabs">
           <button id="tabData" class="tab secondary"></button>
+          <button id="tabMembers" class="tab secondary"></button>
           <button id="tabMerge" class="tab secondary"></button>
         </div>
         <div class="err" id="errorBox"></div>
@@ -320,6 +385,7 @@ class XiaomiScalePanel extends HTMLElement {
             <select id="bulkAssignSelect"></select>
             <button id="bulkAssignBtn"></button>
             <button id="bulkDeleteBtn"></button>
+            <button id="exportBtn" class="secondary"></button>
           </div>
           <table>
             <thead><tr>
@@ -353,6 +419,25 @@ class XiaomiScalePanel extends HTMLElement {
             <button id="mergeNext"></button>
           </div>
         </section>
+        <section id="membersView" hidden>
+          <h3 data-i18n="members"></h3>
+          <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start">
+            <div>
+              <label class="field"><span data-i18n="name"></span><input id="memberName" type="text"></label>
+              <label class="field"><span data-i18n="heightCm"></span><input id="memberHeight" type="number" min="50" max="250" step="1"></label>
+              <label class="field"><span data-i18n="sex"></span>
+                <select id="memberSex"><option value="male"></option><option value="female"></option></select>
+              </label>
+              <label class="field"><span data-i18n="birthdate"></span><input id="memberBirthdate" type="date"></label>
+              <label class="field"><span data-i18n="slot"></span><select id="memberSlot"></select></label>
+              <div style="display:flex;gap:8px">
+                <button id="saveMemberBtn"></button>
+                <button id="cancelEditBtn" class="secondary" hidden></button>
+              </div>
+            </div>
+            <div id="memberList" style="flex:1;min-width:320px"></div>
+          </div>
+        </section>
         <div class="modal" id="pinModal">
           <div class="card">
             <h3 data-i18n="pinTitle"></h3>
@@ -376,16 +461,24 @@ class XiaomiScalePanel extends HTMLElement {
     });
     root.getElementById("refreshBtn").textContent = this.t("refresh");
     root.getElementById("tabData").textContent = this.t("data");
+    root.getElementById("tabMembers").textContent = this.t("members");
     root.getElementById("tabMerge").textContent = this.t("merge");
     root.getElementById("queryBtn").textContent = this.t("query");
     root.getElementById("bulkAssignBtn").textContent = this.t("apply");
     root.getElementById("bulkDeleteBtn").textContent = this.t("delete");
+    root.getElementById("exportBtn").textContent = this.t("exportCsv");
     root.getElementById("loadMoreBtn").textContent = this.t("loadMore");
     root.getElementById("pinOk").textContent = this.t("pinUnlock");
     root.getElementById("pinCancel").textContent = this.t("cancel");
     root.getElementById("mergeBack").textContent = this.t("back");
     root.getElementById("mergeSex").options[0].textContent = this.t("male");
     root.getElementById("mergeSex").options[1].textContent = this.t("female");
+    root.getElementById("saveMemberBtn").textContent = this.t(
+      this._editingMemberId ? "save" : "addMember"
+    );
+    root.getElementById("cancelEditBtn").textContent = this.t("cancelEdit");
+    root.getElementById("memberSex").options[0].textContent = this.t("male");
+    root.getElementById("memberSex").options[1].textContent = this.t("female");
     this._updatePinState();
     this._updateMergeStepUi();
   }
@@ -401,7 +494,11 @@ class XiaomiScalePanel extends HTMLElement {
       this._reloadAll();
     });
     $("tabData").addEventListener("click", () => this._showView("data"));
+    $("tabMembers").addEventListener("click", () => this._showView("members"));
     $("tabMerge").addEventListener("click", () => this._showView("merge"));
+    $("exportBtn").addEventListener("click", () => this._exportCsv());
+    $("saveMemberBtn").addEventListener("click", () => this._saveMember());
+    $("cancelEditBtn").addEventListener("click", () => this._resetMemberForm());
     $("queryBtn").addEventListener("click", () => this._loadEntries(true));
     $("loadMoreBtn").addEventListener("click", () => this._loadEntries(false));
     $("checkAll").addEventListener("change", (ev) => {
@@ -484,10 +581,13 @@ class XiaomiScalePanel extends HTMLElement {
     this._view = view;
     const root = this.shadowRoot;
     root.getElementById("dataView").hidden = view !== "data";
+    root.getElementById("membersView").hidden = view !== "members";
     root.getElementById("mergeView").hidden = view !== "merge";
     root.getElementById("tabData").classList.toggle("active", view === "data");
+    root.getElementById("tabMembers").classList.toggle("active", view === "members");
     root.getElementById("tabMerge").classList.toggle("active", view === "merge");
     if (view === "merge") this._renderMergeSources();
+    if (view === "members") this._renderMembers();
   }
 
   _updatePinState() {
@@ -694,6 +794,186 @@ class XiaomiScalePanel extends HTMLElement {
 
   async _bulkDelete() {
     await this._delete([...this._selected]);
+  }
+
+  _renderMemberSlotOptions(currentSlot) {
+    const sel = this.shadowRoot.getElementById("memberSlot");
+    if (!sel) return;
+    let html = `<option value="0"${currentSlot === 0 ? " selected" : ""}>0 · ${esc(this.t("auto"))}</option>`;
+    for (let slot = 1; slot <= 16; slot += 1) {
+      const occ = this._occupiedBy(slot);
+      const disabled = occ && occ.member_id !== this._editingMemberId;
+      const label = occ ? `${slot} · ${esc(occ.name)}` : `${slot} · (${esc(this.t("available"))})`;
+      html += `<option value="${slot}"${currentSlot === slot ? " selected" : ""} ${disabled ? "disabled" : ""}>${label}</option>`;
+    }
+    sel.innerHTML = html;
+  }
+
+  _resetMemberForm() {
+    const root = this.shadowRoot;
+    this._editingMemberId = null;
+    root.getElementById("memberName").value = "";
+    root.getElementById("memberHeight").value = "";
+    root.getElementById("memberBirthdate").value = "";
+    root.getElementById("memberSex").value = "male";
+    root.getElementById("saveMemberBtn").textContent = this.t("addMember");
+    root.getElementById("cancelEditBtn").hidden = true;
+    this._renderMemberSlotOptions(0);
+  }
+
+  _renderMembers() {
+    const box = this.shadowRoot.getElementById("memberList");
+    if (!box) return;
+    const editing = this._members.find((m) => m.id === this._editingMemberId);
+    this._renderMemberSlotOptions(editing ? editing.profile_id || 0 : 0);
+    if (!this._members.length) {
+      box.innerHTML = `<p>${esc(this.t("noData"))}</p>`;
+      return;
+    }
+    box.innerHTML = `<table><thead><tr>
+      <th data-i18n="name">${esc(this.t("name"))}</th><th>${esc(this.t("slot"))}</th>
+      <th>${esc(this.t("heightCm"))}</th><th>${esc(this.t("sex"))}</th>
+      <th>${esc(this.t("birthdate"))}</th><th>${esc(this.t("records"))}</th>
+      <th></th><th></th><th></th></tr></thead><tbody>` + this._members.map((m) => `
+      <tr>
+        <td>${esc(m.name)}</td>
+        <td>${m.profile_id ? m.profile_id : `0 · ${esc(this.t("auto"))}`}</td>
+        <td>${m.height != null ? m.height : "—"}</td>
+        <td>${esc(m.sex === "female" ? this.t("female") : this.t("male"))}</td>
+        <td>${esc(m.birthdate || "—")}</td>
+        <td>${m.records}</td>
+        <td><span id="spark-${esc(m.id)}">—</span></td>
+        <td><button class="secondary" data-edit-member="${esc(m.id)}">${esc(this.t("edit"))}</button></td>
+        <td><button class="secondary" data-del-member="${esc(m.id)}">${esc(this.t("delete"))}</button></td>
+      </tr>`).join("") + `</tbody></table>`;
+    box.querySelectorAll("[data-edit-member]").forEach((el) => {
+      el.addEventListener("click", () => this._editMember(el.getAttribute("data-edit-member")));
+    });
+    box.querySelectorAll("[data-del-member]").forEach((el) => {
+      el.addEventListener("click", () => this._deleteMember(el.getAttribute("data-del-member")));
+    });
+    this._members.forEach((m) => this._fillSparkline(m));
+  }
+
+  async _fillSparkline(member) {
+    const el = this.shadowRoot.getElementById(`spark-${member.id}`);
+    if (!el) return;
+    try {
+      const data = await this._call("xiaomi_scale_4pro/logcat", {
+        mac: this._mac, member: member.id, offset: 0, limit: 50,
+      });
+      const entries = (data.entries || []).filter((e) => e.weight != null).slice().reverse();
+      if (entries.length < 2) return;
+      const weights = entries.map((e) => Number(e.weight));
+      const min = Math.min(...weights);
+      const max = Math.max(...weights);
+      const range = max - min || 1;
+      const W = 120;
+      const H = 28;
+      const pts = entries
+        .map((e, i) => `${((i / (entries.length - 1)) * W).toFixed(1)},${(H - 2 - ((weights[i] - min) / range) * (H - 4)).toFixed(1)}`)
+        .join(" ");
+      el.innerHTML = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><polyline fill="none" stroke="var(--primary-color,#03a9f4)" stroke-width="1.5" points="${pts}"/></svg>`;
+    } catch (_) { /* trend sparkline is optional decoration */ }
+  }
+
+  _editMember(memberId) {
+    const m = this._members.find((x) => x.id === memberId);
+    if (!m) return;
+    const root = this.shadowRoot;
+    this._editingMemberId = memberId;
+    root.getElementById("memberName").value = m.name || "";
+    root.getElementById("memberHeight").value = m.height != null ? m.height : "";
+    root.getElementById("memberBirthdate").value = m.birthdate || "";
+    root.getElementById("memberSex").value = m.sex === "female" ? "female" : "male";
+    root.getElementById("saveMemberBtn").textContent = this.t("save");
+    root.getElementById("cancelEditBtn").hidden = false;
+    this._renderMemberSlotOptions(m.profile_id || 0);
+  }
+
+  async _saveMember() {
+    const root = this.shadowRoot;
+    const name = root.getElementById("memberName").value.trim();
+    const height = Number(root.getElementById("memberHeight").value);
+    const birthdate = root.getElementById("memberBirthdate").value;
+    if (!name || !(height >= 50 && height <= 250) || !birthdate) {
+      this._toast(this.t("fillProfile"));
+      return;
+    }
+    if (!(await this._ensurePin(false))) return;
+    const payload = {
+      mac: this._mac,
+      name,
+      height,
+      sex: root.getElementById("memberSex").value,
+      birthdate,
+      profile_id: Number(root.getElementById("memberSlot").value || 0),
+      ...this._authPayload(),
+    };
+    try {
+      if (this._editingMemberId) {
+        await this._call("xiaomi_scale_4pro/member_update", {
+          ...payload, member_id: this._editingMemberId,
+        });
+      } else {
+        await this._call("xiaomi_scale_4pro/member_create", payload);
+      }
+      this._toast(this.t("memberSaved"));
+      this._resetMemberForm();
+      await this._loadMembers();
+      this._renderMembers();
+      await this._loadEntries(true);
+    } catch (err) {
+      this._pinToken = null;
+      this._updatePinState();
+      this._toast(this._errText(err));
+    }
+  }
+
+  async _deleteMember(memberId) {
+    if (!(await this._ensurePin(true))) return;
+    if (!window.confirm(this.t("confirmDeleteMember"))) return;
+    try {
+      await this._call("xiaomi_scale_4pro/member_delete", {
+        mac: this._mac, member_id: memberId, ...this._authPayload(),
+      });
+      this._toast(this.t("memberDeleted"));
+      if (this._editingMemberId === memberId) this._resetMemberForm();
+      await this._loadMembers();
+      this._renderMembers();
+      await this._loadEntries(true);
+    } catch (err) {
+      this._pinToken = null;
+      this._updatePinState();
+      this._toast(this._errText(err));
+    }
+  }
+
+  async _exportCsv() {
+    const root = this.shadowRoot;
+    const selected = root.getElementById("memberFilter").value;
+    const target =
+      selected && selected !== "guest" && selected !== "small_object"
+        ? selected
+        : this._members[0]?.id || null;
+    if (!target) {
+      this._toast(this.t("noData"));
+      return;
+    }
+    try {
+      const result = await this._call("xiaomi_scale_4pro/export_history", {
+        mac: this._mac, member: target, limit: 500,
+      });
+      const blob = new Blob([result.csv || ""], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `xiaomi-scale-${target}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      this._toast(this._errText(err));
+    }
   }
 
   _renderMergeSources() {

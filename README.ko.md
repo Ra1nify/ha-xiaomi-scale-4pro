@@ -49,7 +49,6 @@
 ## 서비스, 이벤트 및 프로토콜
 
 - `xiaomi_scale_4pro.assign_record`: 로그 항목을 구성원 또는 `guest`에 할당.
-- `xiaomi_scale_4pro.get_history`: 구성원의 현재 상태, 추세 및 기록 조회.
 - `xiaomi_scale_4pro.cloud_sync`: 클라우드 동기화 실행(`both` / `mi_to_ha` / `ha_to_mi`, `merge` / `overwrite`).
 - 이벤트: `xiaomi_scale_4pro_weigh_in`, `xiaomi_scale_4pro_small_object`, `xiaomi_scale_4pro_pet_weight`, `xiaomi_scale_4pro_baby_weight`, `xiaomi_scale_4pro_balance_result`.
 - [프로토콜 명세 (en-US)](PROTOCOL.md)

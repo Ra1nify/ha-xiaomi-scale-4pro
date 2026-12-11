@@ -15,11 +15,9 @@ CONF_BINDKEY = "bindkey"
 CONF_BLE_TOKEN = "ble_token"
 CONF_ENABLE_GATT = "enable_gatt"
 CONF_HEIGHT = "height"
-CONF_AGE = "age"  # legacy storage key, migrated to CONF_BIRTHDATE on read
 CONF_BIRTHDATE = "birthdate"
 CONF_SEX = "sex"
 CONF_PROFILE_ID = "profile_id"
-CONF_MEMBERS = "members"
 
 CONF_MEMBER_ID = "id"
 CONF_MEMBER_NAME = "name"
@@ -64,7 +62,6 @@ WORK_MODE_TO_CODE: dict[str, int] = {
     "baby": 1,
     "balance": 2,
     "visitor": 3,
-    "once": 4,
     "pet_hold": 5,
 }
 CODE_TO_WORK_MODE: dict[int, str] = {v: k for k, v in WORK_MODE_TO_CODE.items()}

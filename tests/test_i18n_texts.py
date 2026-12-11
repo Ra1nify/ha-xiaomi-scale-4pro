@@ -118,7 +118,7 @@ def test_enum_and_service_translations_present():
         "services.assign_record.name",
         "services.delete_record.fields.log_id.name",
         "services.clear_history.fields.member.name",
-        "services.get_history.fields.format.name",
+        "services.get_logcat.fields.member.name",
         "services.cloud_sync.fields.direction.name",
     ):
         assert key in en, key

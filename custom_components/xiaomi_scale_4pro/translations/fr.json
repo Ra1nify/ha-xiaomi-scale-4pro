@@ -7,7 +7,8 @@
         "title": "Sélectionner l'appareil",
         "description": "Choisir une balance détectée ou saisir l'adresse MAC.",
         "data": {
-          "mac": "Appareil"
+          "mac": "Appareil",
+          "credential_method": "Source des identifiants"
         }
       },
       "manual": {
@@ -17,7 +18,8 @@
           "mac": "Adresse MAC",
           "bindkey": "BLE Bindkey (32 hex)",
           "ble_token": "BLE Token (24 hex, optionnel)",
-          "enable_gatt": "GATT actif"
+          "enable_gatt": "GATT actif",
+          "credential_method": "Source des identifiants"
         }
       },
       "bluetooth_confirm": {
@@ -26,7 +28,18 @@
         "data": {
           "bindkey": "BLE Bindkey (32 hex)",
           "ble_token": "BLE Token (24 hex, optionnel)",
-          "enable_gatt": "GATT actif"
+          "enable_gatt": "GATT actif",
+          "credential_method": "Source des identifiants"
+        }
+      },
+      "setup_credentials": {
+        "title": "Confirmer les identifiants cloud",
+        "description": "Récupérés depuis Xiaomi Cloud : token {token_hint}, bindkey {beaconkey_hint}. Membres cloud : {cloud_members}. Vérifiez ou corrigez avant d'enregistrer.",
+        "data": {
+          "bindkey": "BLE Bindkey (32 hex)",
+          "ble_token": "BLE Token (24 hex, optionnel)",
+          "enable_gatt": "GATT actif",
+          "import_cloud_members": "Importer les membres cloud"
         }
       }
     },
@@ -37,7 +50,8 @@
     },
     "abort": {
       "already_configured": "Déjà configuré.",
-      "not_supported": "Appareil non pris en charge."
+      "not_supported": "Appareil non pris en charge.",
+      "cloud_qr_timeout": "Délai QR expiré."
     }
   },
   "config_subentries": {
@@ -91,7 +105,6 @@
         "description": "Configuration BLE/GATT et synchronisation cloud.",
         "menu_options": {
           "settings": "Clés BLE & GATT",
-          "cloud_fetch": "Récupérer les emplacements cloud",
           "cloud_bind": "Lier les utilisateurs cloud",
           "cloud_sync_menu": "Synchroniser les données",
           "cloud_auth": "Authentification QR cloud",
@@ -108,10 +121,6 @@
           "ble_token": "BLE Token (24 hex, optionnel)",
           "enable_gatt": "GATT actif"
         }
-      },
-      "cloud_fetch": {
-        "title": "Emplacements cloud ({used}/{max_mi})",
-        "description": "Emplacements Mi Home :\n\n{slots}"
       },
       "cloud_bind": {
         "title": "Lier les utilisateurs",
@@ -214,40 +223,6 @@
         "pin": {
           "name": "Code PIN",
           "description": "Code PIN requis si la protection PIN est activée."
-        },
-        "mac": {
-          "name": "Adresse MAC du pèse-personne",
-          "description": "Adresse MAC facultative si plusieurs pèse-personnes sont configurés."
-        }
-      }
-    },
-    "get_history": {
-      "name": "Interroger l'historique d'un membre",
-      "description": "Retourner l'état actuel, les tendances et l'historique d'un membre du foyer.",
-      "fields": {
-        "member": {
-          "name": "Membre du foyer",
-          "description": "Nom du membre ou member_id."
-        },
-        "start_time": {
-          "name": "Horodatage de début",
-          "description": "Retourner les enregistrements à partir de cette heure."
-        },
-        "end_time": {
-          "name": "Horodatage de fin",
-          "description": "Retourner les enregistrements jusqu'à cette heure."
-        },
-        "index": {
-          "name": "Index (0 = le plus récent)",
-          "description": "Retourner un seul enregistrement par son index."
-        },
-        "limit": {
-          "name": "Nombre max d'enregistrements",
-          "description": "Nombre maximal d'enregistrements retournés."
-        },
-        "format": {
-          "name": "Format de sortie",
-          "description": "json retourne des données structurées ; csv retourne du texte CSV."
         },
         "mac": {
           "name": "Adresse MAC du pèse-personne",
@@ -553,6 +528,27 @@
       },
       "summary": {
         "name": "Résumé"
+      },
+      "last_record_time": {
+        "name": "Dernier enregistrement"
+      },
+      "last_record_path": {
+        "name": "Voie du dernier enregistrement",
+        "state": {
+          "passive": "BLE passif",
+          "gatt": "GATT actif",
+          "offline": "Hors ligne"
+        }
+      },
+      "last_gatt_status": {
+        "name": "Dernier état GATT",
+        "state": {
+          "ok": "OK",
+          "login_failed": "Échec de connexion",
+          "auth_failed": "Échec d'authentification",
+          "timeout": "Délai dépassé",
+          "connection_error": "Erreur de connexion"
+        }
       }
     },
     "binary_sensor": {
@@ -576,7 +572,6 @@
           "baby": "Bébé",
           "balance": "Équilibre",
           "visitor": "Visiteur",
-          "once": "Unique",
           "pet_hold": "Animal"
         }
       }
@@ -592,12 +587,26 @@
         "name": "GATT actif"
       }
     },
-    "button": {
-      "release_bluetooth": {
-        "name": "Libérer Bluetooth (5 min)"
-      },
-      "cloud_sync": {
-        "name": "Synchroniser Xiaomi Cloud"
+    "update": {
+      "firmware": {
+        "name": "Firmware"
+      }
+    }
+  },
+  "issues": {
+    "gatt_login_failed": {
+      "title": "Échec de connexion GATT de la balance",
+      "description": "La connexion GATT automatique vers la balance {mac} échoue régulièrement, ce qui signifie généralement que le token BLE ou la bindkey a changé (par exemple après suppression et réajout dans Mi Home). Ouvrez Configurer -> Récupérer les identifiants BLE pour les actualiser, puis soumettez ce formulaire.",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Actualiser les identifiants BLE",
+            "description": "Après avoir actualisé les identifiants BLE dans Configurer, soumettez pour effacer ce problème et réessayer la connexion à {mac}.",
+            "data": {
+              "retry_now": "Réessayer la connexion GATT maintenant"
+            }
+          }
+        }
       }
     }
   }

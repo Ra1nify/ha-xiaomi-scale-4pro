@@ -49,7 +49,6 @@ Xiaomi 体組成計 4 Pro（`xiaomi.scales.s401` / `MJTZC05YM`）向け Home Ass
 ## サービス・イベント・プロトコル
 
 - `xiaomi_scale_4pro.assign_record`：ログエントリをメンバーまたは `guest` に割り当て。
-- `xiaomi_scale_4pro.get_history`：メンバーの現在値・トレンド・履歴を取得。
 - `xiaomi_scale_4pro.cloud_sync`：クラウド同期を実行（`both` / `mi_to_ha` / `ha_to_mi`、`merge` / `overwrite`）。
 - イベント：`xiaomi_scale_4pro_weigh_in`、`xiaomi_scale_4pro_small_object`、`xiaomi_scale_4pro_pet_weight`、`xiaomi_scale_4pro_baby_weight`、`xiaomi_scale_4pro_balance_result`。
 - [プロトコル仕様 (en-US)](PROTOCOL.md)

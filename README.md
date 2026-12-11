@@ -19,7 +19,7 @@ Home Assistant custom integration for Xiaomi Body Composition Scale 4 Pro (`xiao
 - **Household Members (`ConfigSubentry`)**: Defaults to Guest mode. Supports up to 16 independent member subentries with 3-tier routing (scale `profile_id` -> multi-dimensional weight/impedance distance over recent-record medians -> Guest). Member profiles store a birthdate (age is derived locally).
 - **Weigh-In State Machine**: Enforces `stage1_weight` -> `stage2_body_fat` -> `stage3_heart_rate` -> `completed`.
 - **Trends & Logcat**: Tracks deltas, 7-day average, 30-day change, direction, timestamp (`last_weigh_in`), summary text, and global logcat (`sensor.weigh_in_log`).
-- **Hardware Controls**: Display unit (`kg` / `jin` / `lb`; CN firmware maps `lb` to `kg`), work mode, heart rate toggle, fast reconnection, active GATT toggle, and 5-minute Bluetooth release for Mi Home.
+- **Hardware Controls**: Display unit (`kg` / `jin` / `lb`; CN firmware maps `lb` to `kg`), work mode, heart rate toggle, fast reconnection, and active GATT toggle (turn it off to yield Bluetooth to Mi Home).
 - **Optional Xiaomi Cloud Sync**: Opt-in QR login, cloud slot fetch, 1-to-1 user binding, live slot validation, and merge/overwrite sync (`HAOS <= 16` / `Mi Home <= 6`).
 
 ## Installation
@@ -42,22 +42,23 @@ Home Assistant custom integration for Xiaomi Body Composition Scale 4 Pro (`xiao
 - **BLE Bindkey**: 32-hex key for passive `0xFE95` decryption.
 - **BLE Token** (optional): 24-hex token for active GATT connection.
 - **Members**: Add, edit, or delete member subentries directly on the integration card.
-- **Cloud Sync** (optional): Authorize via QR in **Configure -> Cloud QR Auth**.
+- **Cloud Sync** (optional): Authorize via QR during add-device, or later in **Configure -> Cloud QR Auth**.
 
 ## Credentials
 
-- **Recommended**: Extract `beaconkey` (BLE Bindkey) and `token` (BLE Token) using [Xiaomi-cloud-tokens-extractor](https://github.com/AlexxIT/Xiaomi-cloud-tokens-extractor).
+- **Recommended**: During add-device, select *Fetch from Xiaomi Cloud by QR scan* to pull the BLE token and bindkey (and optionally import Mi Home members) automatically.
+- **Alternative**: Extract `beaconkey` (BLE Bindkey) and `token` (BLE Token) using [Xiaomi-cloud-tokens-extractor](https://github.com/AlexxIT/Xiaomi-cloud-tokens-extractor).
 - **Rooted Android**: Read device records from `/data/data/com.xiaomi.smarthome/databases/miio.db`.
 
 ## Services, Events & Protocol
 
 - `xiaomi_scale_4pro.assign_record`: Reassign a logcat record to a member or `guest`.
-- `xiaomi_scale_4pro.get_history`: Query member current state, trends, and historical records (`format: json` / `csv`).
 - `xiaomi_scale_4pro.get_logcat`: Query the unified weigh-in log with filters and pagination.
 - `xiaomi_scale_4pro.delete_record`: Delete one record by `log_id`, or by `member` + `timestamp`.
 - `xiaomi_scale_4pro.clear_history`: Permanently clear one member's history (or the `guest` log).
 - `xiaomi_scale_4pro.merge_members`: Merge two or more members into a new member (local records only; source profiles removed, cloud bindings dropped).
-- **Data panel**: The sidebar "Scale data" panel lists all weigh-ins in a table (filter by member/ambiguity/time), allows inline reassignment, batch assign/delete, and a guided merge wizard with scale-slot selection. Optional PIN protection (Configure -> PIN protection) gates panel/service mutations: destructive operations additionally require an administrator.
+- **Data panel**: The sidebar "Scale data" panel lists all weigh-ins in a table (filter by member/ambiguity/time), allows inline reassignment, batch assign/delete, CSV export, member management (create/edit/delete with trend sparklines), and a guided merge wizard with scale-slot selection. Optional PIN protection (Configure -> PIN protection) gates panel/service mutations: destructive operations additionally require an administrator.
+- **Diagnostics**: Download a redacted diagnostics bundle from the device page; diagnostic sensors report the last record time/path and last GATT outcome.
 - `xiaomi_scale_4pro.cloud_sync`: Execute cloud sync (`both` / `mi_to_ha` / `ha_to_mi`, `merge` / `overwrite`).
 - Events: `xiaomi_scale_4pro_weigh_in`, `xiaomi_scale_4pro_small_object`, `xiaomi_scale_4pro_pet_weight`, `xiaomi_scale_4pro_baby_weight`, `xiaomi_scale_4pro_balance_result`.
 - [Protocol Specification](PROTOCOL.md)

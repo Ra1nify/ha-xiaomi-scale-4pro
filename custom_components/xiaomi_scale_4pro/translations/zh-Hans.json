@@ -7,7 +7,8 @@
         "title": "选择设备",
         "description": "选择已发现设备或手动输入 MAC。",
         "data": {
-          "mac": "设备"
+          "mac": "设备",
+          "credential_method": "凭据来源"
         }
       },
       "manual": {
@@ -17,7 +18,8 @@
           "mac": "MAC 地址",
           "bindkey": "BLE Bindkey（32 位十六进制）",
           "ble_token": "BLE Token（24 位十六进制，选填）",
-          "enable_gatt": "主动 GATT"
+          "enable_gatt": "主动 GATT",
+          "credential_method": "凭据来源"
         }
       },
       "bluetooth_confirm": {
@@ -26,7 +28,18 @@
         "data": {
           "bindkey": "BLE Bindkey（32 位十六进制）",
           "ble_token": "BLE Token（24 位十六进制，选填）",
-          "enable_gatt": "主动 GATT"
+          "enable_gatt": "主动 GATT",
+          "credential_method": "凭据来源"
+        }
+      },
+      "setup_credentials": {
+        "title": "确认云端凭据",
+        "description": "已从小米云端获取：token {token_hint}，bindkey {beaconkey_hint}。云端成员：{cloud_members}。请核对或修正后保存。",
+        "data": {
+          "bindkey": "BLE Bindkey（32 位十六进制）",
+          "ble_token": "BLE Token（24 位十六进制，选填）",
+          "enable_gatt": "主动 GATT",
+          "import_cloud_members": "导入云端成员"
         }
       }
     },
@@ -37,7 +50,8 @@
     },
     "abort": {
       "already_configured": "设备已配置。",
-      "not_supported": "不支持的设备。"
+      "not_supported": "不支持的设备。",
+      "cloud_qr_timeout": "扫码超时。"
     }
   },
   "config_subentries": {
@@ -91,7 +105,6 @@
         "description": "蓝牙密钥配置与云端同步。",
         "menu_options": {
           "settings": "蓝牙密钥与 GATT",
-          "cloud_fetch": "抓取云端槽位",
           "cloud_bind": "绑定云端用户",
           "cloud_sync_menu": "同步云端数据",
           "cloud_auth": "云端扫码授权",
@@ -108,10 +121,6 @@
           "ble_token": "BLE Token（24 位十六进制，选填）",
           "enable_gatt": "主动 GATT"
         }
-      },
-      "cloud_fetch": {
-        "title": "云端槽位（{used}/{max_mi}）",
-        "description": "米家槽位：\n\n{slots}"
       },
       "cloud_bind": {
         "title": "绑定用户",
@@ -214,40 +223,6 @@
         "pin": {
           "name": "PIN",
           "description": "启用 PIN 保护时必填的 PIN。"
-        },
-        "mac": {
-          "name": "体脂秤 MAC 地址",
-          "description": "配置多台体脂秤时可选填。"
-        }
-      }
-    },
-    "get_history": {
-      "name": "查询成员称重历史",
-      "description": "返回成员的当前状态、趋势指标与历史记录。",
-      "fields": {
-        "member": {
-          "name": "家庭成员",
-          "description": "成员姓名或 member_id。"
-        },
-        "start_time": {
-          "name": "起始时间戳",
-          "description": "返回该时间及之后的记录。"
-        },
-        "end_time": {
-          "name": "结束时间戳",
-          "description": "返回该时间及之前的记录。"
-        },
-        "index": {
-          "name": "记录序号（0 = 最新）",
-          "description": "按从新到旧的序号返回单条记录。"
-        },
-        "limit": {
-          "name": "最大记录数",
-          "description": "返回记录的数量上限。"
-        },
-        "format": {
-          "name": "输出格式",
-          "description": "json 返回结构化记录；csv 在 csv 字段返回 CSV 文本。"
         },
         "mac": {
           "name": "体脂秤 MAC 地址",
@@ -553,6 +528,27 @@
       },
       "summary": {
         "name": "摘要"
+      },
+      "last_record_time": {
+        "name": "最后记录时间"
+      },
+      "last_record_path": {
+        "name": "最后记录路径",
+        "state": {
+          "passive": "被动广播",
+          "gatt": "主动连接",
+          "offline": "离线记录"
+        }
+      },
+      "last_gatt_status": {
+        "name": "最后连接状态",
+        "state": {
+          "ok": "正常",
+          "login_failed": "登录失败",
+          "auth_failed": "鉴权失败",
+          "timeout": "超时",
+          "connection_error": "连接错误"
+        }
       }
     },
     "binary_sensor": {
@@ -576,7 +572,6 @@
           "baby": "抱婴",
           "balance": "平衡",
           "visitor": "访客",
-          "once": "单次",
           "pet_hold": "抱宠"
         }
       }
@@ -592,12 +587,26 @@
         "name": "主动 GATT"
       }
     },
-    "button": {
-      "release_bluetooth": {
-        "name": "让出蓝牙 (5 分钟)"
-      },
-      "cloud_sync": {
-        "name": "同步小米云端"
+    "update": {
+      "firmware": {
+        "name": "固件"
+      }
+    }
+  },
+  "issues": {
+    "gatt_login_failed": {
+      "title": "体脂秤 GATT 登录失败",
+      "description": "到 {mac} 的自动 GATT 登录持续失败，通常意味着 BLE token 或 bindkey 已变更（例如在米家删掉并重新添加了体脂秤）。请打开 配置 -> 获取 BLE 凭据刷新，之后再提交此修复表。",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "刷新 BLE 凭据",
+            "description": "已在配置中刷新 BLE 凭据后提交，即可清除此问题并重试连接到 {mac}。",
+            "data": {
+              "retry_now": "立即重试 GATT 连接"
+            }
+          }
+        }
       }
     }
   }

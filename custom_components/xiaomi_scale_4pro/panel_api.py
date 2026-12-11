@@ -350,6 +350,168 @@ async def _ws_merge(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -
     connection.send_result(msg["id"], result)
 
 
+def _member_error(
+    connection: websocket_api.ActiveConnection,
+    msg_id: Any,
+    coordinator: Any,
+    err: ValueError,
+) -> None:
+    """Map a member-CRUD ValueError code to a localized panel error."""
+    code = str(err)
+    if code == "profile_id_taken":
+        _error(connection, msg_id, coordinator, "slot_taken")
+    elif code == "max_members_reached":
+        _error(connection, msg_id, coordinator, "max_members_reached")
+    elif code.startswith("Unknown member:"):
+        _error(
+            connection,
+            msg_id,
+            coordinator,
+            "unknown_member",
+            member=code.split(":", 1)[1].strip(),
+        )
+    else:
+        _error(connection, msg_id, coordinator, "member_invalid")
+
+
+def _member_profile_from_msg(msg: dict[str, Any]) -> dict[str, Any]:
+    return {
+        CONF_MEMBER_NAME: msg["name"],
+        CONF_HEIGHT: msg["height"],
+        CONF_SEX: msg["sex"],
+        CONF_BIRTHDATE: msg["birthdate"],
+        CONF_PROFILE_ID: msg.get("profile_id", 0),
+    }
+
+
+@websocket_api.websocket_command(
+    {
+        "type": "xiaomi_scale_4pro/member_create",
+        vol.Optional("mac"): str,
+        vol.Required("name"): str,
+        vol.Required("height"): vol.Coerce(float),
+        vol.Required("sex"): vol.In(["male", "female"]),
+        vol.Required("birthdate"): str,
+        vol.Optional("profile_id", default=0): int,
+        vol.Optional("pin"): str,
+        vol.Optional("pin_token"): str,
+    }
+)
+@websocket_api.async_response
+async def _ws_member_create(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
+    """Create a household member (normal mutation: PIN unlock required)."""
+    coordinator = pick_coordinator(hass, msg.get("mac"))
+    if coordinator is None:
+        _error(connection, msg["id"], None, "no_devices")
+        return
+    if (err := _authorize(connection, msg, coordinator)) is not None:
+        connection.send_error(msg["id"], "unauthorized", err)
+        return
+    try:
+        result = await coordinator.async_create_member(
+            _member_profile_from_msg(msg)
+        )
+    except ValueError as err:
+        _member_error(connection, msg["id"], coordinator, err)
+        return
+    coordinator._reload_member_profiles()
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command(
+    {
+        "type": "xiaomi_scale_4pro/member_update",
+        vol.Optional("mac"): str,
+        vol.Required("member_id"): str,
+        vol.Required("name"): str,
+        vol.Required("height"): vol.Coerce(float),
+        vol.Required("sex"): vol.In(["male", "female"]),
+        vol.Required("birthdate"): str,
+        vol.Optional("profile_id", default=0): int,
+        vol.Optional("pin"): str,
+        vol.Optional("pin_token"): str,
+    }
+)
+@websocket_api.async_response
+async def _ws_member_update(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
+    """Update a household member profile (normal mutation)."""
+    coordinator = pick_coordinator(hass, msg.get("mac"))
+    if coordinator is None:
+        _error(connection, msg["id"], None, "no_devices")
+        return
+    if (err := _authorize(connection, msg, coordinator)) is not None:
+        connection.send_error(msg["id"], "unauthorized", err)
+        return
+    try:
+        result = await coordinator.async_update_member(
+            msg["member_id"], _member_profile_from_msg(msg)
+        )
+    except ValueError as err:
+        _member_error(connection, msg["id"], coordinator, err)
+        return
+    coordinator._reload_member_profiles()
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command(
+    {
+        "type": "xiaomi_scale_4pro/member_delete",
+        vol.Optional("mac"): str,
+        vol.Required("member_id"): str,
+        vol.Optional("pin"): str,
+        vol.Optional("pin_token"): str,
+    }
+)
+@websocket_api.async_response
+async def _ws_member_delete(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
+    """Delete a member profile (destructive: admin + PIN). Records stay."""
+    coordinator = pick_coordinator(hass, msg.get("mac"))
+    if coordinator is None:
+        _error(connection, msg["id"], None, "no_devices")
+        return
+    if (err := _authorize(connection, msg, coordinator, destructive=True)) is not None:
+        connection.send_error(msg["id"], "unauthorized", err)
+        return
+    try:
+        result = await coordinator.async_delete_member(msg["member_id"])
+    except ValueError as err:
+        _member_error(connection, msg["id"], coordinator, err)
+        return
+    coordinator._reload_member_profiles()
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command(
+    {
+        "type": "xiaomi_scale_4pro/export_history",
+        vol.Optional("mac"): str,
+        vol.Required("member"): str,
+        vol.Optional("limit", default=200): int,
+    }
+)
+@websocket_api.async_response
+async def _ws_export_history(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
+    """Export one member's records as CSV text for the panel download."""
+    coordinator = pick_coordinator(hass, msg.get("mac"))
+    if coordinator is None:
+        _error(connection, msg["id"], None, "no_devices")
+        return
+    try:
+        result = coordinator.export_member_history(
+            member=msg["member"], fmt="csv", limit=int(msg.get("limit", 200))
+        )
+    except ValueError:
+        _error(
+            connection,
+            msg["id"],
+            coordinator,
+            "unknown_member",
+            member=msg.get("member") or "",
+        )
+        return
+    connection.send_result(msg["id"], result)
+
+
 def async_register_panel_api(hass: HomeAssistant) -> None:
     """Register all panel websocket commands (idempotent overwrite)."""
     websocket_api.async_register_command(hass, _ws_scales)
@@ -361,6 +523,10 @@ def async_register_panel_api(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, _ws_delete)
     websocket_api.async_register_command(hass, _ws_clear)
     websocket_api.async_register_command(hass, _ws_merge)
+    websocket_api.async_register_command(hass, _ws_member_create)
+    websocket_api.async_register_command(hass, _ws_member_update)
+    websocket_api.async_register_command(hass, _ws_member_delete)
+    websocket_api.async_register_command(hass, _ws_export_history)
 
 _LOGGER = logging.getLogger(__name__)
 

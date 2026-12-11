@@ -18,6 +18,11 @@ from bleak_retry_connector import establish_connection
 from homeassistant.components.bluetooth import async_ble_device_from_address
 from homeassistant.core import callback
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.issue_registry import (
+    IssueSeverity,
+    async_create_issue,
+    async_delete_issue,
+)
 
 from .const import (
     BATTERY_STATUS_MAP,
@@ -135,14 +140,6 @@ class GattRuntimeMixin:
             await self._async_disconnect_gatt()
         self._notify_listeners()
         self._schedule_save()
-    async def async_release_bluetooth(self, duration_seconds: float = 300.0) -> None:
-        """Immediately disconnect GATT and pause active connections for Mi Home App."""
-        self._gatt_paused_until = time.monotonic() + duration_seconds
-        await self._async_disconnect_gatt()
-        self.device_state = replace(
-            self.device_state, measure_status="released_for_mi_home"
-        )
-        self._notify_listeners()
     async def _async_disconnect_gatt(self) -> None:
         if self._gatt_task is not None and not self._gatt_task.done():
             self._gatt_task.cancel()
@@ -184,6 +181,80 @@ class GattRuntimeMixin:
             self._async_run_gatt_session(ble_device),
             name=f"xiaomi_scale_4pro_gatt_{self.mac}",
         )
+    def _login_issue_id(self) -> str:
+        return f"gatt_login_failed_{self.entry.entry_id}"
+
+    def _create_login_issue(self) -> None:
+        """Surface repeated credential failures as a repairs issue."""
+        try:
+            async_create_issue(
+                self.hass,
+                DOMAIN,
+                self._login_issue_id(),
+                breaks_in_ha_version="2027.8.0",
+                config_entry_id=self.entry.entry_id,
+                is_fixable=True,
+                severity=IssueSeverity.WARNING,
+                translation_key="gatt_login_failed",
+                translation_placeholders={"mac": self.mac},
+                data={"entry_id": self.entry.entry_id},
+            )
+        except Exception:  # noqa: BLE001 - issue registry must not break BLE
+            _LOGGER.debug("Failed to create GATT login issue", exc_info=True)
+
+    def _delete_login_issue(self) -> None:
+        try:
+            async_delete_issue(self.hass, DOMAIN, self._login_issue_id())
+        except Exception:  # noqa: BLE001
+            _LOGGER.debug("Failed to clear GATT login issue", exc_info=True)
+
+    def _set_gatt_status(self, status: str) -> None:
+        """Record the last GATT outcome; track credential-failure streaks."""
+        if status in ("login_failed", "auth_failed"):
+            self._gatt_failure_streak = (
+                getattr(self, "_gatt_failure_streak", 0) + 1
+            )
+        elif status == "ok" and getattr(self, "_gatt_failure_streak", 0):
+            self._gatt_failure_streak = 0
+            self._delete_login_issue()
+        if self.device_state.last_gatt_status != status:
+            self.device_state = replace(self.device_state, last_gatt_status=status)
+            self._notify_listeners()
+            self._schedule_save()
+        if (
+            status in ("login_failed", "auth_failed")
+            and getattr(self, "_gatt_failure_streak", 0) >= 3
+        ):
+            self._create_login_issue()
+
+    def _drain_pending_events(self, session: Scale4ProSession) -> bool:
+        """Apply events queued in the session while busy; True if a final arrived."""
+        pending = list(session._pending)
+        session._pending.clear()
+        received_final = False
+        for event in pending:
+            self._apply_gatt_event(event)
+            if event.type == "final":
+                received_final = True
+        return received_final
+
+    async def _async_event_loop(
+        self, session: Scale4ProSession, timeout: float
+    ) -> bool:
+        """Process live/final events until idle timeout; True if a final arrived."""
+        received_final = False
+        while not self._stopped and not session.disconnected:
+            event = await session.next_event(timeout=timeout)
+            if event is None:
+                break
+            self._apply_gatt_event(event)
+            # Short-lived session: release BLE promptly once weigh-in completes
+            if event.type == "final":
+                received_final = True
+                await asyncio.sleep(0.5)
+                break
+        return received_final
+
     async def _async_run_gatt_session(self, ble_device: Any) -> None:
         assert self._ble_token is not None
         device = (
@@ -211,9 +282,19 @@ class GattRuntimeMixin:
             session = Scale4ProSession(client, self._ble_token)
             await session.login()
             self._active_session = session
+            self._set_gatt_status("ok")
             _LOGGER.debug("GATT login succeeded for %s", self.mac)
 
             await self._async_flush_pending_commands(session)
+
+            # Listen first: a weigh-in that triggered this connection can
+            # complete while we would otherwise be busy with slow state
+            # reads below, and its final frame must not be discarded.
+            received_final = self._drain_pending_events(session)
+            if not received_final and not session.disconnected:
+                received_final = await self._async_event_loop(
+                    session, GATT_IDLE_TIMEOUT_SECONDS
+                )
 
             if not self._device_info_fetched:
                 try:
@@ -296,27 +377,30 @@ class GattRuntimeMixin:
             except Exception as err:  # noqa: BLE001
                 _LOGGER.debug("GATT request_offline_data skipped: %s", err)
 
-            while not self._stopped and not session.disconnected:
-                event = await session.next_event(timeout=GATT_IDLE_TIMEOUT_SECONDS)
-                if event is None:
-                    break
-                self._apply_gatt_event(event)
-                # Short-lived session: release BLE promptly once weigh-in completes
-                if event.type == "final":
-                    await asyncio.sleep(0.5)
-                    break
+            # Events that arrived during the slow reads above are queued in
+            # the session pending list; apply them even if the scale has
+            # already disconnected, then listen briefly for a final frame.
+            received_final = self._drain_pending_events(session) or received_final
+            if not received_final and not session.disconnected:
+                await self._async_event_loop(session, GATT_IDLE_TIMEOUT_SECONDS)
         except BadTokenError as err:
             _LOGGER.error("GATT login failed for %s: %s", self.mac, err)
+            self._set_gatt_status("login_failed")
             self._gatt_paused_until = time.monotonic() + GATT_FAILURE_BACKOFF_SECONDS
         except asyncio.CancelledError:
             # Cancellation is expected on reload/unload: clean up in `finally`
             # but never swallow it, or the surrounding task stays "alive".
             _LOGGER.debug("GATT session cancelled for %s", self.mac)
             raise
-        except (AuthError, TimeoutError) as err:
+        except TimeoutError as err:
             _LOGGER.debug("GATT session ended for %s: %s", self.mac, err)
+            self._set_gatt_status("timeout")
+        except AuthError as err:
+            _LOGGER.debug("GATT session ended for %s: %s", self.mac, err)
+            self._set_gatt_status("auth_failed")
         except Exception as err:  # noqa: BLE001
             _LOGGER.debug("GATT connection error for %s: %s", self.mac, err)
+            self._set_gatt_status("connection_error")
             # Polite backoff so we don't fight Mi Home App if it holds the scale
             self._gatt_paused_until = time.monotonic() + GATT_FAILURE_BACKOFF_SECONDS
         finally:
@@ -364,6 +448,7 @@ class GattRuntimeMixin:
                     timestamp=int(time.time()),
                     measure_status=MEASURE_STATUS_SMALL_OBJECT,
                     emit_event=True,
+                    record_path="gatt",
                 )
             else:
                 self._notify_listeners()
@@ -445,6 +530,7 @@ class GattRuntimeMixin:
                 data_status=event.data_status,
                 scale_body=event.body,
                 emit_event=True,
+                record_path="gatt",
             )
     @callback
     def _apply_offline_records(self, records: list[StoredRecord]) -> None:
@@ -469,4 +555,5 @@ class GattRuntimeMixin:
                 data_status=rec.data_status,
                 scale_body=rec.body,
                 emit_event=is_last,
+                record_path="offline",
             )

@@ -1,6 +1,7 @@
 """Unit tests for offline ``>=160`` tiered cleanup and optional Xiaomi Cloud sync."""
 
 import asyncio
+from datetime import date
 
 import pytest
 
@@ -83,8 +84,8 @@ def test_rc4_crypt_and_strip_prefix():
 
 def test_build_sync_pairs_and_stale_slot_validation():
     ha_members = [
-        identifier.MemberProfile("ha1", "Alice", 165, 28, "female", profile_id=1),
-        identifier.MemberProfile("ha2", "Bob", 178, 30, "male", profile_id=2),
+        identifier.MemberProfile("ha1", "Alice", 165, "female", profile_id=1, birthdate=date(1998, 1, 1)),
+        identifier.MemberProfile("ha2", "Bob", 178, "male", profile_id=2, birthdate=date(1996, 1, 1)),
     ]
     mi_users = [
         cloud.CloudMember("acc1", 1, "AliceMi", 165, 28, "female"),
@@ -110,7 +111,7 @@ def test_build_sync_pairs_and_stale_slot_validation():
 
     # Pushing 5 new HA members when Mi Home already has 2 -> 2 + 5 > 6 -> fail!
     extra_ha = [
-        identifier.MemberProfile(f"hx{i}", f"User{i}", 170, 30, "male")
+        identifier.MemberProfile(f"hx{i}", f"User{i}", 170, "male", birthdate=date(1996, 1, 1))
         for i in range(5)
     ]
     all_ha = ha_members + extra_ha

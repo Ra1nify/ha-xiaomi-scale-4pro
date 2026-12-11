@@ -58,6 +58,74 @@ class _OptionsFlowBase(_FlowBase):
         pass
 
 
+class _RepairsFlowBase(_FlowBase):
+    """Minimal repairs flow: records UI calls as plain dicts."""
+
+    def __init__(self, *args, **kwargs):
+        self.hass = None
+
+    def async_show_form(self, **kwargs):
+        return {"type": "form", **kwargs}
+
+    def async_create_entry(self, title=None, data=None, **kwargs):
+        return {"type": "create_entry", "title": title, "data": data, **kwargs}
+
+
+class _UpdateEntityBase:
+    """Placeholder for homeassistant.components.update.UpdateEntity."""
+
+    _attr_installed_version = None
+    _attr_latest_version = None
+    _attr_unique_id = None
+
+    @property
+    def unique_id(self):
+        return self._attr_unique_id
+
+    @unique_id.setter
+    def unique_id(self, value):
+        self._attr_unique_id = value
+
+    @property
+    def installed_version(self):
+        return self._attr_installed_version
+
+    @installed_version.setter
+    def installed_version(self, value):
+        self._attr_installed_version = value
+
+    @property
+    def latest_version(self):
+        return self._attr_latest_version
+
+    @latest_version.setter
+    def latest_version(self, value):
+        self._attr_latest_version = value
+
+    async def async_added_to_hass(self) -> None:
+        return None
+
+    def async_on_remove(self, func) -> None:
+        return None
+
+    def async_write_ha_state(self) -> None:
+        return None
+
+
+def _record_issue_create(hass, domain, issue_id, **kwargs) -> None:
+    created = getattr(hass, "issues_created", None)
+    if created is None:
+        created = hass.issues_created = []
+    created.append({"domain": domain, "issue_id": issue_id, **kwargs})
+
+
+def _record_issue_delete(hass, domain, issue_id) -> None:
+    deleted = getattr(hass, "issues_deleted", None)
+    if deleted is None:
+        deleted = hass.issues_deleted = []
+    deleted.append({"domain": domain, "issue_id": issue_id})
+
+
 class _CallableStub:
     """Stand-in for HA selectors: callable validators returning the value."""
 
@@ -105,17 +173,25 @@ def _install_ha() -> None:
     _module(
         "homeassistant.const",
         EVENT_HOMEASSISTANT_STARTED="homeassistant_started",
+        EntityCategory=SimpleNamespace(DIAGNOSTIC="diagnostic", CONFIG="config"),
         Platform=SimpleNamespace(
             SENSOR="sensor",
             BINARY_SENSOR="binary_sensor",
             SELECT="select",
             SWITCH="switch",
             BUTTON="button",
+            UPDATE="update",
         ),
     )
     _module("homeassistant.data_entry_flow", FlowResult=dict)
     _module("homeassistant.helpers")
-    _module("homeassistant.helpers.device_registry", async_get=lambda hass: _DeviceRegistry())
+    _module(
+        "homeassistant.helpers.device_registry",
+        async_get=lambda hass: _DeviceRegistry(),
+        CONNECTION_BLUETOOTH="bluetooth",
+        DeviceEntryType=SimpleNamespace(SERVICE="service"),
+        DeviceInfo=lambda **kw: kw,
+    )
     _module("homeassistant.helpers.aiohttp_client", async_get_clientsession=lambda hass: None)
     _module(
         "homeassistant.helpers.selector",
@@ -132,6 +208,22 @@ def _install_ha() -> None:
         TextSelectorType=SimpleNamespace(PASSWORD="password", TEXT="text"),
     )
     _module("homeassistant.helpers.storage", Store=_Store)
+    _module(
+        "homeassistant.helpers.entity_platform",
+        AddConfigEntryEntitiesCallback=object,
+    )
+    _module(
+        "homeassistant.helpers.issue_registry",
+        IssueSeverity=SimpleNamespace(WARNING="warning", ERROR="error", CRITICAL="critical"),
+        async_create_issue=_record_issue_create,
+        async_delete_issue=_record_issue_delete,
+    )
+    _module("homeassistant.components.repairs", RepairsFlow=_RepairsFlowBase)
+    _module(
+        "homeassistant.components.update",
+        UpdateEntity=_UpdateEntityBase,
+        UpdateDeviceClass=SimpleNamespace(FIRMWARE="firmware"),
+    )
     _module(
         "homeassistant.components.websocket_api",
         websocket_command=lambda *a, **kw: (lambda func: func),
@@ -178,6 +270,12 @@ class FakeConfigEntries:
     def async_remove_subentry(self, entry, subentry_id) -> bool:
         return entry.subentries.pop(subentry_id, None) is not None
 
+    def async_update_subentry(self, entry, subentry, **kwargs) -> bool:
+        for key, value in kwargs.items():
+            if value is not None:
+                setattr(subentry, key, value)
+        return True
+
     def async_update_entry(self, entry, **kwargs) -> None:
         for key, value in kwargs.items():
             setattr(entry, key, value)
@@ -192,6 +290,8 @@ class FakeHass:
         self.config_entries = FakeConfigEntries()
         self.config = SimpleNamespace(config_dir=".", language="en")
         self.tasks: list[asyncio.Task] = []
+        self.issues_created: list[dict] = []
+        self.issues_deleted: list[dict] = []
 
     def async_create_task(self, target, name=None):
         task = asyncio.get_running_loop().create_task(target)

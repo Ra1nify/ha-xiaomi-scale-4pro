@@ -434,6 +434,127 @@ class RecordOperationsMixin:
             "rewritten_log_entries": rewritten,
             "deleted_sources": delete_sources,
         }
+    def _validate_member_profile(
+        self, raw: dict[str, Any], exclude_ids: frozenset[str] = frozenset()
+    ) -> dict[str, Any]:
+        """Validate a panel-supplied member profile; return storage dict."""
+        name = str(raw.get(CONF_MEMBER_NAME, "") or "").strip()
+        try:
+            height = float(raw.get(CONF_HEIGHT, 0) or 0)
+        except (TypeError, ValueError):
+            raise ValueError("member_profile_invalid") from None
+        sex = str(raw.get(CONF_SEX, DEFAULT_SEX) or DEFAULT_SEX)
+        birthdate = parse_birthdate(raw.get(CONF_BIRTHDATE))
+        try:
+            profile_id = int(raw.get(CONF_PROFILE_ID, 0) or 0)
+        except (TypeError, ValueError):
+            raise ValueError("member_profile_invalid") from None
+        if (
+            not name
+            or not (50 <= height <= 250)
+            or sex not in (SEX_MALE, SEX_FEMALE)
+            or birthdate is None
+            or not (0 <= profile_id <= MAX_SCALE_SLOTS)
+        ):
+            raise ValueError("member_profile_invalid")
+        if profile_id and slot_owner(self.members, profile_id, exclude_ids):
+            raise ValueError("profile_id_taken")
+        return {
+            CONF_MEMBER_NAME: name,
+            CONF_HEIGHT: int(height),
+            CONF_BIRTHDATE: birthdate.isoformat(),
+            CONF_SEX: sex,
+            CONF_PROFILE_ID: profile_id,
+            CONF_REF_WEIGHT: None,
+            CONF_REF_IMPEDANCE: None,
+        }
+
+    def _member_subentry(self, member_id: str) -> Any:
+        subentry = getattr(self.entry, "subentries", {}).get(member_id)
+        if subentry is None or subentry.subentry_type != SUBENTRY_TYPE_MEMBER:
+            raise ValueError(f"Unknown member: {member_id}")
+        return subentry
+
+    async def async_create_member(self, profile: dict[str, Any]) -> dict[str, Any]:
+        """Create a household member subentry (panel-owned entry point)."""
+        self._defer_reload = True
+        try:
+            if len(self.members) >= MAX_MEMBERS:
+                raise ValueError("max_members_reached")
+            member_data = self._validate_member_profile(profile)
+            sub = ConfigSubentry(
+                data=member_data,
+                subentry_type=SUBENTRY_TYPE_MEMBER,
+                title=member_data[CONF_MEMBER_NAME],
+                unique_id=None,
+            )
+            self.hass.config_entries.async_add_subentry(self.entry, sub)
+            self._reload_member_profiles()
+            self._notify_listeners()
+            return {
+                "member_id": sub.subentry_id,
+                "name": member_data[CONF_MEMBER_NAME],
+            }
+        finally:
+            self._defer_reload = False
+            self._flush_deferred_reload()
+
+    async def async_update_member(
+        self, member_id: str, profile: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Update an existing member subentry in place (panel entry point)."""
+        self._defer_reload = True
+        try:
+            subentry = self._member_subentry(member_id)
+            member_data = self._validate_member_profile(
+                profile, frozenset({member_id})
+            )
+            for ref_key in (CONF_REF_WEIGHT, CONF_REF_IMPEDANCE):
+                if subentry.data.get(ref_key) is not None:
+                    member_data[ref_key] = subentry.data.get(ref_key)
+            self.hass.config_entries.async_update_subentry(
+                self.entry,
+                subentry,
+                data=member_data,
+                title=member_data[CONF_MEMBER_NAME],
+            )
+            self._reload_member_profiles()
+            self._rebuild_member_state(member_id)
+            self._schedule_save()
+            self._notify_listeners()
+            return {"member_id": member_id, "name": member_data[CONF_MEMBER_NAME]}
+        finally:
+            self._defer_reload = False
+            self._flush_deferred_reload()
+
+    async def async_delete_member(self, member_id: str) -> dict[str, Any]:
+        """Delete a member profile; recorded weigh-ins stay in the logcat."""
+        self._defer_reload = True
+        try:
+            self._member_subentry(member_id)
+            bindings = self.get_cloud_bindings()
+            binding_removed = member_id in bindings
+            if binding_removed:
+                kept = {k: v for k, v in bindings.items() if k != member_id}
+                new_opts = dict(self.entry.options)
+                new_opts[CONF_CLOUD_BINDINGS] = kept
+                self.hass.config_entries.async_update_entry(
+                    self.entry, options=new_opts
+                )
+            self.hass.config_entries.async_remove_subentry(self.entry, member_id)
+            self.member_states.pop(member_id, None)
+            self._reload_member_profiles()
+            self._schedule_save()
+            self._notify_listeners()
+            return {
+                "member_id": member_id,
+                "deleted": True,
+                "binding_removed": binding_removed,
+            }
+        finally:
+            self._defer_reload = False
+            self._flush_deferred_reload()
+
     async def async_assign_record(
         self, target: str, log_id: int | None = None
     ) -> dict[str, Any] | None:

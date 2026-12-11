@@ -38,63 +38,6 @@ assign_record:
       selector:
         text:
 
-get_history:
-  name: Query member weigh-in history
-  description: Return current state, trend metrics, and historical weigh-in records for a household member.
-  fields:
-    member:
-      name: Household member
-      description: Member name or member_id.
-      required: true
-      example: "Member 1"
-      selector:
-        text:
-    start_time:
-      name: Start Unix timestamp
-      required: false
-      selector:
-        number:
-          min: 0
-          mode: box
-    end_time:
-      name: End Unix timestamp
-      required: false
-      selector:
-        number:
-          min: 0
-          mode: box
-    index:
-      name: Record index (0 = latest)
-      required: false
-      selector:
-        number:
-          min: 0
-          mode: box
-    limit:
-      name: Max records
-      required: false
-      default: 20
-      selector:
-        number:
-          min: 1
-          max: 200
-          mode: box
-    format:
-      name: Output format
-      description: "json returns structured records; csv returns CSV text in the csv field."
-      required: false
-      default: json
-      selector:
-        select:
-          options:
-            - json
-            - csv
-    mac:
-      name: Scale MAC address
-      required: false
-      selector:
-        text:
-
 get_logcat:
   name: Query unified weigh-in log
   description: Return logcat entries across all members/guests with filters and pagination.

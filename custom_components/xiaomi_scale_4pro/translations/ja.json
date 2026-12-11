@@ -7,7 +7,8 @@
         "title": "デバイス選択",
         "description": "検出された体組成計を選択または MAC を入力。",
         "data": {
-          "mac": "デバイス"
+          "mac": "デバイス",
+          "credential_method": "認証情報の取得元"
         }
       },
       "manual": {
@@ -17,7 +18,8 @@
           "mac": "MAC アドレス",
           "bindkey": "BLE Bindkey (32桁16進)",
           "ble_token": "BLE Token (24桁16進・任意)",
-          "enable_gatt": "アクティブ GATT"
+          "enable_gatt": "アクティブ GATT",
+          "credential_method": "認証情報の取得元"
         }
       },
       "bluetooth_confirm": {
@@ -26,7 +28,18 @@
         "data": {
           "bindkey": "BLE Bindkey (32桁16進)",
           "ble_token": "BLE Token (24桁16進・任意)",
-          "enable_gatt": "アクティブ GATT"
+          "enable_gatt": "アクティブ GATT",
+          "credential_method": "認証情報の取得元"
+        }
+      },
+      "setup_credentials": {
+        "title": "クラウド認証情報を確認",
+        "description": "Xiaomi Cloud から取得しました：token {token_hint}、bindkey {beaconkey_hint}。クラウドメンバー：{cloud_members}。確認・修正してください。",
+        "data": {
+          "bindkey": "BLE Bindkey (32桁16進)",
+          "ble_token": "BLE Token (24桁16進・任意)",
+          "enable_gatt": "アクティブ GATT",
+          "import_cloud_members": "クラウドメンバーをインポート"
         }
       }
     },
@@ -37,7 +50,8 @@
     },
     "abort": {
       "already_configured": "設定済みです。",
-      "not_supported": "非対応デバイスです。"
+      "not_supported": "非対応デバイスです。",
+      "cloud_qr_timeout": "QR タイムアウト。"
     }
   },
   "config_subentries": {
@@ -91,7 +105,6 @@
         "description": "BLE/GATT 設定とクラウド同期。",
         "menu_options": {
           "settings": "BLE キー & GATT",
-          "cloud_fetch": "クラウド枠を取得",
           "cloud_bind": "ユーザー紐付け",
           "cloud_sync_menu": "クラウド同期",
           "cloud_auth": "クラウド QR 認証",
@@ -108,10 +121,6 @@
           "ble_token": "BLE Token (24桁16進・任意)",
           "enable_gatt": "アクティブ GATT"
         }
-      },
-      "cloud_fetch": {
-        "title": "クラウド枠 ({used}/{max_mi})",
-        "description": "Mi Home 枠：\n\n{slots}"
       },
       "cloud_bind": {
         "title": "ユーザー紐付け",
@@ -214,40 +223,6 @@
         "pin": {
           "name": "PIN",
           "description": "PIN 保護が有効な場合に必須。"
-        },
-        "mac": {
-          "name": "体組成計の MAC アドレス",
-          "description": "複数の体組成計がある場合に指定します（任意）。"
-        }
-      }
-    },
-    "get_history": {
-      "name": "メンバーの測定履歴を照会",
-      "description": "世帯メンバーの現在の状態、傾向、履歴を返します。",
-      "fields": {
-        "member": {
-          "name": "世帯メンバー",
-          "description": "メンバー名または member_id。"
-        },
-        "start_time": {
-          "name": "開始タイムスタンプ",
-          "description": "この時刻以降の記録を返します。"
-        },
-        "end_time": {
-          "name": "終了タイムスタンプ",
-          "description": "この時刻以前の記録を返します。"
-        },
-        "index": {
-          "name": "記録インデックス（0 = 最新）",
-          "description": "新しい順のインデックスで1件返します。"
-        },
-        "limit": {
-          "name": "最大件数",
-          "description": "返す記録の上限。"
-        },
-        "format": {
-          "name": "出力形式",
-          "description": "json は構造化データ、csv は CSV テキストを返します。"
         },
         "mac": {
           "name": "体組成計の MAC アドレス",
@@ -553,6 +528,27 @@
       },
       "summary": {
         "name": "サマリー"
+      },
+      "last_record_time": {
+        "name": "最後の記録時刻"
+      },
+      "last_record_path": {
+        "name": "最後の記録経路",
+        "state": {
+          "passive": "パッシブ BLE",
+          "gatt": "アクティブ GATT",
+          "offline": "オフライン記録"
+        }
+      },
+      "last_gatt_status": {
+        "name": "最後の GATT 状態",
+        "state": {
+          "ok": "OK",
+          "login_failed": "ログイン失敗",
+          "auth_failed": "認証失敗",
+          "timeout": "タイムアウト",
+          "connection_error": "接続エラー"
+        }
       }
     },
     "binary_sensor": {
@@ -576,7 +572,6 @@
           "baby": "赤ちゃん",
           "balance": "バランス",
           "visitor": "ゲスト",
-          "once": "単回",
           "pet_hold": "ペット抱っこ"
         }
       }
@@ -592,12 +587,26 @@
         "name": "アクティブ GATT"
       }
     },
-    "button": {
-      "release_bluetooth": {
-        "name": "Bluetooth 解放 (5分)"
-      },
-      "cloud_sync": {
-        "name": "Xiaomi クラウド同期"
+    "update": {
+      "firmware": {
+        "name": "ファームウェア"
+      }
+    }
+  },
+  "issues": {
+    "gatt_login_failed": {
+      "title": "体組成計の GATT ログインに失敗しています",
+      "description": "{mac} への自動 GATT ログインが繰り返し失敗しています。通常は BLE トークンや bindkey が変更されたことを意味します（例：Mi Home で削除して再追加した場合）。設定 -> BLE 資格情報を取得 で更新してから、この修復フォームを送信してください。",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "BLE 資格情報を更新",
+            "description": "設定で BLE 資格情報を更新したら送信して、この問題を解消し {mac} への接続を再試行してください。",
+            "data": {
+              "retry_now": "今すぐ GATT 接続を再試行"
+            }
+          }
+        }
       }
     }
   }

@@ -7,7 +7,8 @@
         "title": "Seleccionar dispositivo",
         "description": "Selecciona una báscula detectada o introduce la MAC manualmente.",
         "data": {
-          "mac": "Dispositivo"
+          "mac": "Dispositivo",
+          "credential_method": "Fuente de credenciales"
         }
       },
       "manual": {
@@ -17,7 +18,8 @@
           "mac": "Dirección MAC",
           "bindkey": "BLE Bindkey (32 caracteres hexadecimales)",
           "ble_token": "BLE Token (24 caracteres hexadecimales, opcional)",
-          "enable_gatt": "GATT activo"
+          "enable_gatt": "GATT activo",
+          "credential_method": "Fuente de credenciales"
         }
       },
       "bluetooth_confirm": {
@@ -26,7 +28,18 @@
         "data": {
           "bindkey": "BLE Bindkey (32 caracteres hexadecimales)",
           "ble_token": "BLE Token (24 caracteres hexadecimales, opcional)",
-          "enable_gatt": "GATT activo"
+          "enable_gatt": "GATT activo",
+          "credential_method": "Fuente de credenciales"
+        }
+      },
+      "setup_credentials": {
+        "title": "Confirmar credenciales de la nube",
+        "description": "Obtenidas de Xiaomi Cloud: token {token_hint}, bindkey {beaconkey_hint}. Miembros en la nube: {cloud_members}. Revisa o corrige antes de guardar.",
+        "data": {
+          "bindkey": "BLE Bindkey (32 caracteres hexadecimales)",
+          "ble_token": "BLE Token (24 caracteres hexadecimales, opcional)",
+          "enable_gatt": "GATT activo",
+          "import_cloud_members": "Importar miembros de la nube"
         }
       }
     },
@@ -37,7 +50,8 @@
     },
     "abort": {
       "already_configured": "Ya está configurado.",
-      "not_supported": "Dispositivo no compatible."
+      "not_supported": "Dispositivo no compatible.",
+      "cloud_qr_timeout": "Se agotó el tiempo de inicio de sesión QR."
     }
   },
   "config_subentries": {
@@ -91,7 +105,6 @@
         "description": "Configuración BLE/GATT y sincronización en la nube.",
         "menu_options": {
           "settings": "Claves BLE y GATT",
-          "cloud_fetch": "Obtener espacios en la nube",
           "cloud_bind": "Vincular usuarios en la nube",
           "cloud_sync_menu": "Sincronizar datos en la nube",
           "cloud_auth": "Autorización QR en la nube",
@@ -108,10 +121,6 @@
           "ble_token": "BLE Token (24 caracteres hexadecimales, opcional)",
           "enable_gatt": "GATT activo"
         }
-      },
-      "cloud_fetch": {
-        "title": "Espacios en la nube ({used}/{max_mi})",
-        "description": "Espacios de Mi Home:\n\n{slots}"
       },
       "cloud_bind": {
         "title": "Vincular usuarios",
@@ -214,40 +223,6 @@
         "pin": {
           "name": "PIN",
           "description": "PIN requerido si la protección PIN está activada."
-        },
-        "mac": {
-          "name": "Dirección MAC de la báscula",
-          "description": "Dirección MAC opcional si hay varias básculas configuradas."
-        }
-      }
-    },
-    "get_history": {
-      "name": "Consultar historial de pesadas",
-      "description": "Devuelve el estado actual, las tendencias y los registros históricos de un miembro.",
-      "fields": {
-        "member": {
-          "name": "Miembro del hogar",
-          "description": "Nombre del miembro o member_id."
-        },
-        "start_time": {
-          "name": "Marca de tiempo inicial",
-          "description": "Devuelve registros desde esta hora."
-        },
-        "end_time": {
-          "name": "Marca de tiempo final",
-          "description": "Devuelve registros hasta esta hora."
-        },
-        "index": {
-          "name": "Índice de registro (0 = más reciente)",
-          "description": "Devuelve un solo registro por su índice."
-        },
-        "limit": {
-          "name": "Máx. de registros",
-          "description": "Número máximo de registros a devolver."
-        },
-        "format": {
-          "name": "Formato de salida",
-          "description": "json devuelve datos estructurados; csv devuelve texto CSV."
         },
         "mac": {
           "name": "Dirección MAC de la báscula",
@@ -553,6 +528,27 @@
       },
       "summary": {
         "name": "Resumen"
+      },
+      "last_record_time": {
+        "name": "Último registro"
+      },
+      "last_record_path": {
+        "name": "Vía del último registro",
+        "state": {
+          "passive": "BLE pasivo",
+          "gatt": "GATT activo",
+          "offline": "Sin conexión"
+        }
+      },
+      "last_gatt_status": {
+        "name": "Último estado GATT",
+        "state": {
+          "ok": "OK",
+          "login_failed": "Error de inicio de sesión",
+          "auth_failed": "Error de autenticación",
+          "timeout": "Tiempo agotado",
+          "connection_error": "Error de conexión"
+        }
       }
     },
     "binary_sensor": {
@@ -576,7 +572,6 @@
           "baby": "Bebé",
           "balance": "Equilibrio",
           "visitor": "Visitante",
-          "once": "Una vez",
           "pet_hold": "Mascota"
         }
       }
@@ -592,12 +587,26 @@
         "name": "GATT activo"
       }
     },
-    "button": {
-      "release_bluetooth": {
-        "name": "Liberar Bluetooth (5 min)"
-      },
-      "cloud_sync": {
-        "name": "Sincronizar Xiaomi Cloud"
+    "update": {
+      "firmware": {
+        "name": "Firmware"
+      }
+    }
+  },
+  "issues": {
+    "gatt_login_failed": {
+      "title": "Falla el inicio de sesión GATT de la báscula",
+      "description": "El inicio de sesión GATT automático con la báscula {mac} sigue fallando, lo que suele significar que el token BLE o la bindkey cambió (por ejemplo, tras eliminar y volver a agregar la báscula en Mi Home). Abre Configurar -> Obtener credenciales BLE para actualizarlas y luego envía este formulario.",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Actualizar credenciales BLE",
+            "description": "Después de actualizar las credenciales BLE en Configurar, envía para borrar este problema y reintentar la conexión con {mac}.",
+            "data": {
+              "retry_now": "Reintentar la conexión GATT ahora"
+            }
+          }
+        }
       }
     }
   }

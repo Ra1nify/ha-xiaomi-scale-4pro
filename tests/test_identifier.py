@@ -11,7 +11,7 @@ identify_weigh_in = ident.identify_weigh_in
 
 
 def test_l3_small_object_flag_and_light_weight():
-    members = [MemberProfile("m1", "Alice", 165, 28, "female", profile_id=1)]
+    members = [MemberProfile("m1", "Alice", 165, "female", profile_id=1, birthdate=date(1998, 1, 1))]
     r1 = identify_weigh_in(4.2, members, measure_status=5)
     assert r1.kind == "small_object"
     assert r1.method == "small_object_flag"
@@ -23,8 +23,8 @@ def test_l3_small_object_flag_and_light_weight():
 
 def test_l1_profile_id_match():
     members = [
-        MemberProfile("m1", "Alice", 165, 28, "female", profile_id=1),
-        MemberProfile("m2", "Bob", 180, 30, "male", profile_id=2),
+        MemberProfile("m1", "Alice", 165, "female", profile_id=1, birthdate=date(1998, 1, 1)),
+        MemberProfile("m2", "Bob", 180, "male", profile_id=2, birthdate=date(1996, 1, 1)),
     ]
     r = identify_weigh_in(85.5, members, profile_id=2, impedance_low=455.0)
     assert r.kind == "member"
@@ -36,11 +36,11 @@ def test_l2_2d_biometric_separates_similar_weights_by_impedance():
     # Alice and Carol both weigh ~63kg, but have very different 50kHz impedance
     members = [
         MemberProfile(
-            "alice", "Alice", 162, 29, "female", profile_id=0,
+            "alice", "Alice", 162, "female", profile_id=0, birthdate=date(1997, 1, 1),
             reference_weight=63.0, reference_impedance=580.0,
         ),
         MemberProfile(
-            "carol", "Carol", 174, 29, "male", profile_id=0,
+            "carol", "Carol", 174, "male", profile_id=0, birthdate=date(1997, 1, 1),
             reference_weight=63.5, reference_impedance=440.0,
         ),
     ]
@@ -59,8 +59,8 @@ def test_l2_2d_biometric_separates_similar_weights_by_impedance():
 def test_l2_3d_biometric_uses_high_frequency_impedance():
     """Same weight and 50 kHz impedance: the 250 kHz dimension separates."""
     members = [
-        MemberProfile("alice", "Alice", 162, 29, "female", profile_id=0),
-        MemberProfile("carol", "Carol", 174, 29, "male", profile_id=0),
+        MemberProfile("alice", "Alice", 162, "female", profile_id=0, birthdate=date(1997, 1, 1)),
+        MemberProfile("carol", "Carol", 174, "male", profile_id=0, birthdate=date(1997, 1, 1)),
     ]
     baselines = {
         "alice": (63.0, 575.0, 430.0),
@@ -90,13 +90,13 @@ def test_l2_3d_biometric_uses_high_frequency_impedance():
     assert r2.method == "biometric_2d"
     assert r2.ambiguous is True
 
-    # Legacy 2-tuple baselines still work.
-    legacy = {"alice": (63.0, 575.0), "carol": (63.5, 440.0)}
+    # Short 2-tuple baselines are ignored entirely (no static references here).
+    short = {"alice": (63.0, 575.0), "carol": (63.5, 440.0)}
     r3 = identify_weigh_in(
-        63.2, members, profile_id=0, impedance_low=448.0, dynamic_baselines=legacy
+        63.2, members, profile_id=0, impedance_low=448.0, dynamic_baselines=short
     )
-    assert r3.member.member_id == "carol"
-    assert r3.method == "biometric_2d"
+    assert r3.kind == "guest"
+    assert r3.method == "no_reference_baselines"
 
 
 def test_birthdate_age_derivation():
@@ -106,20 +106,19 @@ def test_birthdate_age_derivation():
     assert ident.parse_birthdate(None) is None
     assert ident.age_from_birthdate(date(1990, 6, 15), date(2026, 6, 14)) == 35
     assert ident.age_from_birthdate(date(1990, 6, 15), date(2026, 6, 15)) == 36
-    assert ident.birthdate_from_age(36, date(2026, 12, 10)) == date(1990, 1, 1)
 
     with_birthdate = MemberProfile(
-        "m1", "Alice", 165, 99, "female", birthdate=date(1990, 6, 15)
+        "m1", "Alice", 165, "female", birthdate=date(1990, 6, 15)
     )
     assert with_birthdate.current_age == ident.age_from_birthdate(date(1990, 6, 15))
-    legacy = MemberProfile("m2", "Bob", 180, 30, "male")
-    assert legacy.current_age == 30
+    without_birthdate = MemberProfile("m2", "Bob", 180, "male")
+    assert without_birthdate.current_age == const.DEFAULT_AGE
 
 
 def test_l2_guest_threshold_protects_member_history():
     members = [
         MemberProfile(
-            "m1", "Alice", 165, 28, "female", profile_id=1,
+            "m1", "Alice", 165, "female", profile_id=1, birthdate=date(1998, 1, 1),
             reference_weight=55.0, reference_impedance=560.0,
         ),
     ]

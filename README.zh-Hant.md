@@ -49,7 +49,6 @@
 ## 服務、事件與協議
 
 - `xiaomi_scale_4pro.assign_record`：將日誌記錄歸檔至指定成員或 `guest`。
-- `xiaomi_scale_4pro.get_history`：查詢成員目前狀態、趨勢及歷史記錄。
 - `xiaomi_scale_4pro.cloud_sync`：執行雲端同步（`both` / `mi_to_ha` / `ha_to_mi`，`merge` / `overwrite`）。
 - 事件：`xiaomi_scale_4pro_weigh_in`、`xiaomi_scale_4pro_small_object`、`xiaomi_scale_4pro_pet_weight`、`xiaomi_scale_4pro_baby_weight`、`xiaomi_scale_4pro_balance_result`。
 - [協議文件 (en-US)](PROTOCOL.md)

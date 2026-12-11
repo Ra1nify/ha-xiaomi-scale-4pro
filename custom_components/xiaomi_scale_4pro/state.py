@@ -32,6 +32,9 @@ class ScaleDeviceState:
     last_person: str | None = None
     last_match_method: str | None = None
     last_ambiguous: bool = False
+    last_record_time: int | None = None
+    last_record_path: str | None = None  # passive | gatt | offline
+    last_gatt_status: str | None = None  # ok | login_failed | auth_failed | timeout | connection_error
     small_object_weight: float | None = None
     pet_weight: float | None = None
     baby_weight: float | None = None

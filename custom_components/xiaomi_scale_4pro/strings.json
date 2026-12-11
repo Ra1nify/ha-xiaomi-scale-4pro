@@ -7,7 +7,8 @@
         "title": "Select Device",
         "description": "Select a discovered scale or enter MAC manually.",
         "data": {
-          "mac": "Device"
+          "mac": "Device",
+          "credential_method": "Credential source"
         }
       },
       "manual": {
@@ -17,7 +18,8 @@
           "mac": "MAC Address",
           "bindkey": "BLE Bindkey (32 hex)",
           "ble_token": "BLE Token (24 hex, optional)",
-          "enable_gatt": "Active GATT"
+          "enable_gatt": "Active GATT",
+          "credential_method": "Credential source"
         }
       },
       "bluetooth_confirm": {
@@ -26,7 +28,18 @@
         "data": {
           "bindkey": "BLE Bindkey (32 hex)",
           "ble_token": "BLE Token (24 hex, optional)",
-          "enable_gatt": "Active GATT"
+          "enable_gatt": "Active GATT",
+          "credential_method": "Credential source"
+        }
+      },
+      "setup_credentials": {
+        "title": "Confirm Cloud Credentials",
+        "description": "Fetched from Xiaomi Cloud: token {token_hint}, bindkey {beaconkey_hint}. Cloud members: {cloud_members}. Review or correct before saving.",
+        "data": {
+          "bindkey": "BLE Bindkey (32 hex)",
+          "ble_token": "BLE Token (24 hex, optional)",
+          "enable_gatt": "Active GATT",
+          "import_cloud_members": "Import cloud members"
         }
       }
     },
@@ -37,7 +50,8 @@
     },
     "abort": {
       "already_configured": "Already configured.",
-      "not_supported": "Unsupported device."
+      "not_supported": "Unsupported device.",
+      "cloud_qr_timeout": "QR login timed out."
     }
   },
   "config_subentries": {
@@ -91,7 +105,6 @@
         "description": "BLE/GATT configuration and cloud sync.",
         "menu_options": {
           "settings": "BLE Keys & GATT",
-          "cloud_fetch": "Fetch Cloud Slots",
           "cloud_bind": "Bind Cloud Users",
           "cloud_sync_menu": "Sync Cloud Data",
           "cloud_auth": "Cloud QR Auth",
@@ -108,10 +121,6 @@
           "ble_token": "BLE Token (24 hex, optional)",
           "enable_gatt": "Active GATT"
         }
-      },
-      "cloud_fetch": {
-        "title": "Cloud Slots ({used}/{max_mi})",
-        "description": "Mi Home slots:\n\n{slots}"
       },
       "cloud_bind": {
         "title": "Bind Users",
@@ -214,40 +223,6 @@
         "pin": {
           "name": "PIN",
           "description": "PIN required when PIN protection is enabled."
-        },
-        "mac": {
-          "name": "Scale MAC address",
-          "description": "Optional MAC address if you have multiple scales configured."
-        }
-      }
-    },
-    "get_history": {
-      "name": "Query member weigh-in history",
-      "description": "Return current state, trend metrics, and historical records for a household member.",
-      "fields": {
-        "member": {
-          "name": "Household member",
-          "description": "Member name or member_id."
-        },
-        "start_time": {
-          "name": "Start Unix timestamp",
-          "description": "Return records at or after this time."
-        },
-        "end_time": {
-          "name": "End Unix timestamp",
-          "description": "Return records at or before this time."
-        },
-        "index": {
-          "name": "Record index (0 = latest)",
-          "description": "Return a single record by newest-first index."
-        },
-        "limit": {
-          "name": "Max records",
-          "description": "Maximum number of records to return."
-        },
-        "format": {
-          "name": "Output format",
-          "description": "json returns structured records; csv returns CSV text in the csv field."
         },
         "mac": {
           "name": "Scale MAC address",
@@ -553,6 +528,27 @@
       },
       "summary": {
         "name": "Summary"
+      },
+      "last_record_time": {
+        "name": "Last record time"
+      },
+      "last_record_path": {
+        "name": "Last record path",
+        "state": {
+          "passive": "Passive BLE",
+          "gatt": "Active GATT",
+          "offline": "Stored offline"
+        }
+      },
+      "last_gatt_status": {
+        "name": "Last GATT status",
+        "state": {
+          "ok": "OK",
+          "login_failed": "Login failed",
+          "auth_failed": "Auth failed",
+          "timeout": "Timeout",
+          "connection_error": "Connection error"
+        }
       }
     },
     "binary_sensor": {
@@ -576,7 +572,6 @@
           "baby": "Baby",
           "balance": "Balance",
           "visitor": "Visitor",
-          "once": "Once",
           "pet_hold": "Pet hold"
         }
       }
@@ -592,12 +587,26 @@
         "name": "Active GATT"
       }
     },
-    "button": {
-      "release_bluetooth": {
-        "name": "Release Bluetooth (5 min)"
-      },
-      "cloud_sync": {
-        "name": "Sync Xiaomi Cloud"
+    "update": {
+      "firmware": {
+        "name": "Firmware"
+      }
+    }
+  },
+  "issues": {
+    "gatt_login_failed": {
+      "title": "Scale GATT login is failing",
+      "description": "Automatic GATT login to the scale at {mac} keeps failing, which usually means the BLE token or bindkey changed (for example after deleting and re-adding the scale in Mi Home). Open Configure -> Fetch BLE credentials to refresh them, then submit this fix form.",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Refresh BLE credentials",
+            "description": "After refreshing the BLE credentials under Configure, submit to clear this issue and retry connecting to the scale at {mac}.",
+            "data": {
+              "retry_now": "Retry the GATT connection now"
+            }
+          }
+        }
       }
     }
   }

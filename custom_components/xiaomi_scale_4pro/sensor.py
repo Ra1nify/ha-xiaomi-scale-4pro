@@ -47,9 +47,52 @@ STR_KEYS = {
     "weigh_in_log",
     "trend_direction",
     "summary",
+    "last_gatt_status",
+    "last_record_path",
 }
 
 BATTERY_OPTIONS = tuple(BATTERY_STATUS_MAP.values())
+RECORD_PATH_OPTIONS = ("passive", "gatt", "offline")
+GATT_STATUS_OPTIONS = (
+    "ok",
+    "login_failed",
+    "auth_failed",
+    "timeout",
+    "connection_error",
+)
+
+# Secondary metrics stay available but are disabled by default (diagnostic
+# category) so a fresh install does not flood the recorder/logbook with
+# dozens of rarely viewed entities.  Core entities stay enabled.
+MEMBER_DEFAULT_DISABLED_KEYS = {
+    "impedance_low",
+    "impedance_high",
+    "muscle_mass",
+    "water",
+    "bone_mass",
+    "bmr",
+    "visceral_fat",
+    "protein",
+    "lean_body_mass",
+    "ideal_weight",
+    "metabolic_age",
+    "body_score",
+    "body_type",
+    "weight_change",
+    "body_fat_change",
+    "weight_7d_avg",
+    "weight_30d_change",
+    "trend_direction",
+    "weight_control",
+    "fat_control",
+    "muscle_control",
+}
+DEVICE_DEFAULT_DISABLED_KEYS = {
+    "small_object_weight",
+    "pet_weight",
+    "baby_weight",
+    "balance_duration",
+}
 # The coordinator also drives measure_status to these non-measurement states
 # (active GATT disabled / Bluetooth released for Mi Home).
 MEASURE_OPTIONS = (
@@ -159,6 +202,40 @@ DEVICE_SENSORS: tuple[DeviceSensorDescription, ...] = (
         state_class=SensorStateClass.MEASUREMENT,
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda s: s.rssi,
+    ),
+    DeviceSensorDescription(
+        key="last_record_time",
+        translation_key="last_record_time",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        icon="mdi:clock-check-outline",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda s: (
+            datetime.fromtimestamp(s.last_record_time, tz=timezone.utc)
+            if s.last_record_time
+            else None
+        ),
+    ),
+    DeviceSensorDescription(
+        key="last_record_path",
+        translation_key="last_record_path",
+        device_class=SensorDeviceClass.ENUM,
+        options=list(RECORD_PATH_OPTIONS),
+        icon="mdi:bluetooth-connect",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda s: (
+            s.last_record_path if s.last_record_path in RECORD_PATH_OPTIONS else None
+        ),
+    ),
+    DeviceSensorDescription(
+        key="last_gatt_status",
+        translation_key="last_gatt_status",
+        device_class=SensorDeviceClass.ENUM,
+        options=list(GATT_STATUS_OPTIONS),
+        icon="mdi:bluetooth-sync",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda s: (
+            s.last_gatt_status if s.last_gatt_status in GATT_STATUS_OPTIONS else None
+        ),
     ),
 )
 
@@ -418,7 +495,7 @@ class _RestoreScaleSensor(RestoreEntity, SensorEntity):
         await super().async_added_to_hass()
         last_state = await self.async_get_last_state()
         if last_state and last_state.state not in ("unknown", "unavailable", ""):
-            if self._key == "last_weigh_in":
+            if self._key in ("last_weigh_in", "last_record_time"):
                 try:
                     self._attr_native_value = datetime.fromisoformat(last_state.state)
                 except ValueError:
@@ -454,6 +531,9 @@ class Scale4ProDeviceSensor(_RestoreScaleSensor):
         super().__init__(coordinator, description.key)
         self.entity_description = description
         self._attr_unique_id = f"{coordinator.mac}_{description.key}"
+        if description.key in DEVICE_DEFAULT_DISABLED_KEYS:
+            self._attr_enabled_default = False
+            self._attr_entity_category = EntityCategory.DIAGNOSTIC
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
@@ -497,14 +577,14 @@ class Scale4ProLogcatSensor(SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        entries = list(reversed(self._coordinator.history.logcat[-50:]))
+        latest = self._coordinator.history.get_log_entry()
         return {
             "total_logged": len(self._coordinator.history.logcat),
             "members": [
                 {"id": m.member_id, "name": m.name, "profile_id": m.profile_id}
                 for m in self._coordinator.members
             ],
-            "entries": [asdict(e) for e in entries],
+            "latest": asdict(latest) if latest is not None else None,
         }
 
     async def async_added_to_hass(self) -> None:
@@ -566,6 +646,9 @@ class Scale4ProMemberSensor(_RestoreScaleSensor):
         self._member = member
         self.entity_description = description
         self._attr_unique_id = f"{coordinator.mac}_{member.member_id}_{description.key}"
+        if description.key in MEMBER_DEFAULT_DISABLED_KEYS:
+            self._attr_enabled_default = False
+            self._attr_entity_category = EntityCategory.DIAGNOSTIC
         self._attr_device_info = member_device_info(
             coordinator.mac, member, coordinator.language
         )

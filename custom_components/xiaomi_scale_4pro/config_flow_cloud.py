@@ -19,7 +19,6 @@ from homeassistant.helpers.selector import (
 from .cloud import (
     CloudAuthError,
     CloudCredentials,
-    CloudMember,
     CloudSlotLimitError,
     XiaomiScaleCloudClient,
     build_sync_pairs,
@@ -27,8 +26,6 @@ from .cloud import (
     start_qr_login,
 )
 from .const import (
-    CONF_BINDKEY,
-    CONF_BLE_TOKEN,
     CONF_CLOUD_BINDINGS,
     CONF_CLOUD_DID,
     CONF_CLOUD_ENABLED,
@@ -55,8 +52,8 @@ def _mask_secret(value: str | None) -> str:
     return f"{value[:4]}…{value[-4:]}"
 
 
-class CloudOptionsMixin:
-    """QR authorization and cloud slot/bind/sync options-flow steps."""
+class CloudQrMixin:
+    """Shared Xiaomi Cloud QR login steps (setup flow and options flow)."""
 
     async def _poll_qr_background(
         self, session: Any, lp_url: str
@@ -98,33 +95,17 @@ class CloudOptionsMixin:
             },
         )
 
-    async def async_step_init(
-        self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
-        """Show options menu: local BLE settings or optional Xiaomi Cloud sync."""
-        current = {**self.config_entry.data, **self.config_entry.options}
-        menu_options = ["settings", "pin_settings"]
-        if current.get(CONF_CLOUD_ENABLED):
-            menu_options.extend(
-                [
-                    "cloud_fetch",
-                    "cloud_bind",
-                    "cloud_sync_menu",
-                    "cloud_credentials",
-                    "cloud_auth",
-                    "cloud_disable",
-                ]
-            )
-        else:
-            menu_options.append("cloud_auth")
-        return self.async_show_menu(step_id="init", menu_options=menu_options)
-
     async def async_step_cloud_auth(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
         """Step 1: choose Xiaomi Cloud region before generating QR login."""
         errors: dict[str, str] = {}
-        current = {**self.config_entry.data, **self.config_entry.options}
+        # The setup (add-device) flow has no config_entry yet; only the
+        # options flow can pre-fill the previously chosen region.
+        entry = getattr(self, "config_entry", None)
+        current = (
+            {**entry.data, **entry.options} if entry is not None else {}
+        )
 
         if user_input is not None:
             self._cloud_region = user_input.get(CONF_CLOUD_REGION, "cn")
@@ -199,6 +180,30 @@ class CloudOptionsMixin:
         self._qr_expired_notice = True
         return self.async_show_progress_done(next_step_id="cloud_qr")
 
+
+class CloudOptionsMixin(CloudQrMixin):
+    """Cloud slot/bind/sync/credential steps for the options (Configure) flow."""
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        """Show options menu: local BLE settings or optional Xiaomi Cloud sync."""
+        current = {**self.config_entry.data, **self.config_entry.options}
+        menu_options = ["settings", "pin_settings"]
+        if current.get(CONF_CLOUD_ENABLED):
+            menu_options.extend(
+                [
+                    "cloud_bind",
+                    "cloud_sync_menu",
+                    "cloud_credentials",
+                    "cloud_auth",
+                    "cloud_disable",
+                ]
+            )
+        else:
+            menu_options.append("cloud_auth")
+        return self.async_show_menu(step_id="init", menu_options=menu_options)
+
     async def async_step_cloud_finish(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
@@ -226,44 +231,6 @@ class CloudOptionsMixin:
                 CONF_CLOUD_DID: did,
                 CONF_CLOUD_REGION: self._cloud_region,
             }
-        )
-
-    async def async_step_cloud_fetch(
-        self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
-        """Fetch live Mi Home cloud user slots and display current quota."""
-        coordinator = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
-        if coordinator is None:
-            return self.async_abort(reason="not_loaded")
-
-        if user_input is not None:
-            return await self.async_step_cloud_bind()
-
-        errors: dict[str, str] = {}
-        slots_text = "-"
-        used = 0
-        try:
-            mi_users: list[CloudMember] = await coordinator.async_fetch_cloud_slots()
-            used = len(mi_users)
-            slots_text = (
-                "\n".join(
-                    f"- #{u.account_code}: {u.name} ({u.account_id}, {int(u.height)} cm)"
-                    for u in mi_users
-                )
-                or "-"
-            )
-        except Exception:  # noqa: BLE001
-            errors["base"] = "cloud_sync_failed"
-
-        return self.async_show_form(
-            step_id="cloud_fetch",
-            data_schema=vol.Schema({}),
-            errors=errors,
-            description_placeholders={
-                "used": str(used),
-                "max_mi": str(6),
-                "slots": slots_text,
-            },
         )
 
     async def async_step_cloud_bind(
@@ -514,3 +481,4 @@ class CloudOptionsMixin:
                 "beaconkey_hint": _mask_secret(fetched.get("beaconkey")),
             },
         )
+

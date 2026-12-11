@@ -60,6 +60,7 @@ def route_measurement(
     data_status: int = 0,
     scale_body: dict[str, Any] | None = None,
     emit_event: bool = True,
+    record_path: str | None = None,
 ) -> IdentificationResult:
     """Identify who weighed in, update state + history + trends, and fire HA event."""
     if emit_event and not coord._weigh_in_deduper.should_emit_event(
@@ -102,6 +103,8 @@ def route_measurement(
             last_person=small_label,
             last_match_method=result.method,
             last_ambiguous=result.ambiguous,
+            last_record_time=timestamp,
+            last_record_path=record_path or coord.device_state.last_record_path,
         )
         if emit_event:
             coord.hass.bus.async_fire(
@@ -147,6 +150,8 @@ def route_measurement(
             last_person=guest_label,
             last_match_method=result.method,
             last_ambiguous=result.ambiguous,
+            last_record_time=timestamp,
+            last_record_path=record_path or coord.device_state.last_record_path,
         )
         if emit_event:
             time_str = _fmt_local_time(timestamp)
@@ -251,6 +256,8 @@ def route_measurement(
         last_person=member.name,
         last_match_method=result.method,
         last_ambiguous=result.ambiguous,
+        last_record_time=timestamp,
+        last_record_path=record_path or coord.device_state.last_record_path,
     )
 
     if emit_event:

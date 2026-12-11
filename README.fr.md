@@ -49,7 +49,6 @@ Intégration personnalisée Home Assistant pour la balance Xiaomi Body Compositi
 ## Services, événements et protocole
 
 - `xiaomi_scale_4pro.assign_record` : Réassigner une entrée du journal à un membre ou `guest`.
-- `xiaomi_scale_4pro.get_history` : Interroger l'état actuel, les tendances et l'historique d'un membre.
 - `xiaomi_scale_4pro.cloud_sync` : Exécuter la synchronisation cloud (`both` / `mi_to_ha` / `ha_to_mi`, `merge` / `overwrite`).
 - Événements : `xiaomi_scale_4pro_weigh_in`, `xiaomi_scale_4pro_small_object`, `xiaomi_scale_4pro_pet_weight`, `xiaomi_scale_4pro_baby_weight`, `xiaomi_scale_4pro_balance_result`.
 - [Spécification du protocole (en-US)](PROTOCOL.md)

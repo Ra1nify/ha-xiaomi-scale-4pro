@@ -321,7 +321,9 @@ async def poll_qr_login(
             if resp.status == 408:
                 return None
             data = _strip_mi_prefix(await resp.text())
-    except TimeoutError:
+    except (TimeoutError, ValueError):
+        # ValueError covers malformed/empty long-poll bodies (JSON errors);
+        # treat them like a timeout and let the caller poll again.
         return None
     except aiohttp.ClientError:
         return None

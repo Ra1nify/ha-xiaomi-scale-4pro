@@ -201,6 +201,43 @@ def manual_mac_label(language: str) -> str:
     return _MANUAL_MAC_LABELS.get(language, _MANUAL_MAC_LABELS["en"])
 
 
+_CREDENTIAL_METHOD_LABELS = {
+    "en": {
+        "manual": "Enter bindkey/token manually",
+        "cloud": "Fetch from Xiaomi Cloud by QR scan",
+    },
+    "zh-Hans": {
+        "manual": "手动填写 bindkey/token",
+        "cloud": "扫码从小米云端获取",
+    },
+    "zh-Hant": {
+        "manual": "手動填寫 bindkey/token",
+        "cloud": "掃碼從小米雲端取得",
+    },
+    "fr": {
+        "manual": "Saisir la bindkey/le token manuellement",
+        "cloud": "Récupérer via Xiaomi Cloud (QR)",
+    },
+    "ja": {
+        "manual": "bindkey/token を手動入力",
+        "cloud": "QR スキャンで Xiaomi Cloud から取得",
+    },
+    "ko": {
+        "manual": "bindkey/token 수동 입력",
+        "cloud": "QR 스캔으로 Xiaomi Cloud에서 가져오기",
+    },
+    "es": {
+        "manual": "Ingresar bindkey/token manualmente",
+        "cloud": "Obtener desde Xiaomi Cloud por QR",
+    },
+}
+
+
+def credential_method_labels(language: str) -> dict[str, str]:
+    """Return localized credential-source option labels keyed by storage value."""
+    return dict(_CREDENTIAL_METHOD_LABELS.get(language, _CREDENTIAL_METHOD_LABELS["en"]))
+
+
 _EMPTY_LOG_LABELS = {
     "en": "empty",
     "zh-Hans": "空",
@@ -330,6 +367,22 @@ _SERVICE_ERRORS = {
         "ja": "削除対象のレコードが見つかりません。",
         "ko": "삭제할 기록을 찾을 수 없습니다.",
     },
+    "member_invalid": {
+        "en": "Invalid member profile.",
+        "zh-Hans": "成员档案无效。",
+        "zh-Hant": "成員檔案無效。",
+        "fr": "Profil de membre invalide.",
+        "ja": "メンバー情報が無効です。",
+        "ko": "구성원 프로필이 잘못되었습니다.",
+    },
+    "max_members_reached": {
+        "en": "Maximum number of members reached.",
+        "zh-Hans": "已达到最大成员数。",
+        "zh-Hant": "已達到最大成員數。",
+        "fr": "Nombre maximal de membres atteint.",
+        "ja": "メンバーの最大数に達しました。",
+        "ko": "최대 구성원 수에 도달했습니다.",
+    },
 }
 
 
@@ -348,6 +401,8 @@ _SERVICE_ERRORS_ES = {
     "admin_required": "Se requieren privilegios de administrador para esta operación.",
     "slot_taken": "Este espacio de perfil ya está en uso.",
     "merge_invalid": "Parámetros de fusión no válidos.",
+    "member_invalid": "Perfil de miembro no válido.",
+    "max_members_reached": "Se alcanzó el número máximo de miembros.",
 }
 for _error_key, _error_text in _SERVICE_ERRORS_ES.items():
     _SERVICE_ERRORS[_error_key]["es"] = _error_text

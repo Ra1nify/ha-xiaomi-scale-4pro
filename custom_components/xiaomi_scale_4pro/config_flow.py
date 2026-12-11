@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import date, datetime, timezone
 import re
 from typing import Any
 import uuid
@@ -22,6 +23,7 @@ from homeassistant.config_entries import (
 )
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResult
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     DateSelector,
     NumberSelector,
@@ -36,18 +38,22 @@ from homeassistant.helpers.selector import (
     TextSelectorType,
 )
 
-from .cloud import CloudCredentials
+from .cloud import CloudCredentials, XiaomiScaleCloudClient
 from .const import (
-    CONF_AGE,
     CONF_BIRTHDATE,
     CONF_BINDKEY,
     CONF_BLE_TOKEN,
+    CONF_CLOUD_DID,
+    CONF_CLOUD_ENABLED,
+    CONF_CLOUD_REGION,
+    CONF_CLOUD_SERVICE_TOKEN,
+    CONF_CLOUD_SSECURITY,
+    CONF_CLOUD_USER_ID,
     CONF_ENABLE_GATT,
     CONF_HEIGHT,
     CONF_MAC,
     CONF_MEMBER_ID,
     CONF_MEMBER_NAME,
-    CONF_MEMBERS,
     CONF_PIN_ENABLED,
     CONF_PIN_HASH,
     CONF_PIN_SALT,
@@ -69,11 +75,12 @@ from .const import (
     SEX_MALE,
     SUBENTRY_TYPE_MEMBER,
 )
-from .config_flow_cloud import CloudOptionsMixin
-from .identifier import birthdate_from_age, parse_birthdate
+from .config_flow_cloud import CloudOptionsMixin, CloudQrMixin, _mask_secret
+from .identifier import parse_birthdate
 from .parser import is_scale_4pro_packet
 from .security import is_valid_pin_format, new_pin_record
 from .texts import (
+    credential_method_labels,
     device_title,
     language_of,
     manual_mac_label,
@@ -104,6 +111,28 @@ def _validate_ble_token(token: str) -> str | None:
     return cleaned if BLE_TOKEN_RE.match(cleaned) else None
 
 
+CREDENTIAL_METHOD_MANUAL = "manual"
+CREDENTIAL_METHOD_CLOUD = "cloud"
+
+
+def _credential_method_selector(language: str) -> SelectSelector:
+    """Selector for manual credential entry vs Xiaomi Cloud QR fetch."""
+    labels = credential_method_labels(language)
+    return SelectSelector(
+        SelectSelectorConfig(
+            mode=SelectSelectorMode.DROPDOWN,
+            options=[
+                SelectOptionDict(
+                    value=CREDENTIAL_METHOD_MANUAL, label=labels[CREDENTIAL_METHOD_MANUAL]
+                ),
+                SelectOptionDict(
+                    value=CREDENTIAL_METHOD_CLOUD, label=labels[CREDENTIAL_METHOD_CLOUD]
+                ),
+            ],
+        )
+    )
+
+
 def _is_discovered_scale_4pro(info: BluetoothServiceInfoBleak) -> bool:
     raw = info.service_data.get(FE95_SERVICE_UUID)
     if raw and is_scale_4pro_packet(raw):
@@ -125,15 +154,11 @@ def _number_box(min_value: float, max_value: float, step: float = 1.0):
 
 
 def _default_birthdate(defaults: dict[str, Any]):
-    """Birthdate default for the form, derived from legacy age when needed."""
+    """Birthdate default for the form, or a default-age Jan 1 when unset."""
     parsed = parse_birthdate(defaults.get(CONF_BIRTHDATE))
     if parsed is not None:
         return parsed
-    try:
-        legacy_age = int(defaults.get(CONF_AGE, DEFAULT_AGE))
-    except (TypeError, ValueError):
-        legacy_age = DEFAULT_AGE
-    return birthdate_from_age(legacy_age)
+    return date(max(1900, date.today().year - DEFAULT_AGE), 1, 1)
 
 
 def _occupied_slots(
@@ -220,12 +245,10 @@ def _make_member_dict(
     name = str(user_input.get(CONF_MEMBER_NAME, "")).strip() or "Member"
     birthdate = parse_birthdate(user_input.get(CONF_BIRTHDATE))
     if birthdate is None:
-        # Legacy callers/tests may still submit an age; convert once here.
-        try:
-            legacy_age = int(user_input.get(CONF_AGE, DEFAULT_AGE))
-        except (TypeError, ValueError):
-            legacy_age = DEFAULT_AGE
-        birthdate = birthdate_from_age(legacy_age)
+        # Forms always supply a birthdate; fall back to the default-age
+        # birthday so programmatic callers without one still produce a
+        # complete profile instead of storing an age.
+        birthdate = date(max(1900, date.today().year - DEFAULT_AGE), 1, 1)
     return {
         CONF_MEMBER_ID: member_id or uuid.uuid4().hex[:8],
         CONF_MEMBER_NAME: name,
@@ -238,13 +261,181 @@ def _make_member_dict(
     }
 
 
-class Scale4ProConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Handle OOBE discovery and manual setup (defaults to pure Guest mode)."""
+class Scale4ProConfigFlow(CloudQrMixin, ConfigFlow, domain=DOMAIN):
+    """Handle OOBE discovery and manual/cloud-QR setup (defaults to pure Guest mode)."""
 
     VERSION = 1
 
     def __init__(self) -> None:
         self._discovered_mac: str | None = None
+        self._setup_mac: str | None = None
+        self._qr_lp_url: str | None = None
+        self._qr_image_url: str | None = None
+        self._qr_login_url: str | None = None
+        self._qr_creds: CloudCredentials | None = None
+        self._qr_poll_task: asyncio.Task[CloudCredentials | None] | None = None
+        self._qr_expired_notice: bool = False
+        self._cloud_region: str = "cn"
+        self._fetched_setup_credentials: dict[str, Any] = {}
+        self._setup_cloud_creds: CloudCredentials | None = None
+        self._setup_cloud_members: list[Any] = []
+
+    async def _async_enter_cloud_setup(self, mac: str) -> FlowResult:
+        """Start the Xiaomi Cloud QR path for a chosen scale MAC."""
+        await self.async_set_unique_id(mac)
+        self._abort_if_unique_id_configured()
+        self._setup_mac = mac
+        self._discovered_mac = mac
+        return await self.async_step_cloud_auth()
+
+    async def async_step_cloud_finish(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        """Setup-flow finish: fetch BLE keys (and cloud slots) after QR login."""
+        creds = self._qr_creds
+        if creds is None:
+            return self.async_abort(reason="cloud_qr_timeout")
+
+        creds.region = self._cloud_region
+        mac = self._setup_mac or self._discovered_mac or ""
+        session = async_get_clientsession(self.hass)
+        client = XiaomiScaleCloudClient(session, creds)
+
+        fetched: dict[str, Any] = {}
+        try:
+            raw = await client.fetch_scale_credentials(mac)
+        except Exception:  # noqa: BLE001 - fall back to manual entry on the next step
+            raw = {}
+        token = _validate_ble_token(str(raw.get("token") or ""))
+        if token:
+            fetched["token"] = token
+        beaconkey = _validate_bindkey(str(raw.get("beaconkey") or ""))
+        if beaconkey:
+            fetched["beaconkey"] = beaconkey
+        if raw.get("did"):
+            fetched["did"] = str(raw["did"])
+            creds.did = fetched["did"]
+
+        members: list[Any] = []
+        try:
+            members = await client.get_user_list()
+        except Exception:  # noqa: BLE001 - slot import is best-effort
+            members = []
+
+        self._fetched_setup_credentials = fetched
+        self._setup_cloud_creds = creds
+        self._setup_cloud_members = list(members or [])
+        return self.async_show_progress_done(next_step_id="setup_credentials")
+
+    async def async_step_setup_credentials(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        """Confirm cloud-fetched (or manually corrected) BLE credentials."""
+        errors: dict[str, str] = {}
+        fetched = self._fetched_setup_credentials
+
+        if user_input is not None:
+            bindkey = _validate_bindkey(str(user_input.get(CONF_BINDKEY, "")))
+            ble_token = _validate_ble_token(str(user_input.get(CONF_BLE_TOKEN, "")))
+            if not bindkey:
+                errors[CONF_BINDKEY] = "invalid_bindkey"
+            elif ble_token is None:
+                errors[CONF_BLE_TOKEN] = "invalid_ble_token"
+            else:
+                mac = self._setup_mac or self._discovered_mac or ""
+                import_subentries: list[dict[str, Any]] = []
+                if user_input.get("import_cloud_members"):
+                    used_slots: set[int] = set()
+                    for cm in self._setup_cloud_members:
+                        slot = int(getattr(cm, "account_code", 0) or 0)
+                        if slot in used_slots or not (1 <= slot <= MAX_SCALE_SLOTS):
+                            slot = 0
+                        used_slots.add(slot)
+                        birth_ms = int(getattr(cm, "birth_ms", 0) or 0)
+                        member_input: dict[str, Any] = {
+                            CONF_MEMBER_NAME: str(getattr(cm, "name", "") or "Member"),
+                            CONF_HEIGHT: float(getattr(cm, "height", 0) or DEFAULT_HEIGHT),
+                            CONF_SEX: str(
+                                getattr(cm, "sex", DEFAULT_SEX) or DEFAULT_SEX
+                            ),
+                            CONF_PROFILE_ID: slot,
+                        }
+                        if birth_ms:
+                            member_input[CONF_BIRTHDATE] = datetime.fromtimestamp(
+                                birth_ms / 1000, tz=timezone.utc
+                            ).date().isoformat()
+                        else:
+                            cloud_age = int(
+                                getattr(cm, "age", 0) or DEFAULT_AGE
+                            )
+                            member_input[CONF_BIRTHDATE] = date(
+                                max(1900, date.today().year - cloud_age), 1, 1
+                            ).isoformat()
+                        member_dict = _make_member_dict(member_input)
+                        import_subentries.append(
+                            {
+                                "data": member_dict,
+                                "subentry_type": SUBENTRY_TYPE_MEMBER,
+                                "title": member_dict[CONF_MEMBER_NAME],
+                                "unique_id": None,
+                            }
+                        )
+                data: dict[str, Any] = {
+                    CONF_MAC: mac,
+                    CONF_BINDKEY: bindkey,
+                    CONF_BLE_TOKEN: ble_token,
+                    CONF_ENABLE_GATT: bool(
+                        user_input.get(CONF_ENABLE_GATT, DEFAULT_ENABLE_GATT)
+                    ),
+                }
+                creds = self._setup_cloud_creds
+                if creds is not None:
+                    data.update(
+                        {
+                            CONF_CLOUD_ENABLED: True,
+                            CONF_CLOUD_USER_ID: creds.user_id,
+                            CONF_CLOUD_SERVICE_TOKEN: creds.service_token,
+                            CONF_CLOUD_SSECURITY: creds.ssecurity,
+                            CONF_CLOUD_DID: creds.did,
+                            CONF_CLOUD_REGION: creds.region,
+                        }
+                    )
+                # Imported members become real subentries at creation; their
+                # cloud bindings can be set afterwards under Configure ->
+                # Bind Cloud Users (subentry ids are minted by HA here).
+                suffix = mac[-5:].replace(":", "")
+                return self.async_create_entry(
+                    title=f"{device_title(language_of(self.hass))} {suffix}",
+                    data=data,
+                    subentries=import_subentries or None,
+                )
+
+        schema: dict[Any, Any] = {
+            vol.Required(
+                CONF_BINDKEY, default=str(fetched.get("beaconkey") or "")
+            ): str,
+            vol.Optional(
+                CONF_BLE_TOKEN, default=str(fetched.get("token") or "")
+            ): str,
+            vol.Optional(
+                CONF_ENABLE_GATT, default=DEFAULT_ENABLE_GATT
+            ): bool,
+        }
+        if self._setup_cloud_members:
+            schema[vol.Optional("import_cloud_members", default=True)] = bool
+        member_names = ", ".join(
+            str(getattr(cm, "name", "") or "") for cm in self._setup_cloud_members
+        )
+        return self.async_show_form(
+            step_id="setup_credentials",
+            data_schema=vol.Schema(schema),
+            errors=errors,
+            description_placeholders={
+                "token_hint": _mask_secret(fetched.get("token")),
+                "beaconkey_hint": _mask_secret(fetched.get("beaconkey")),
+                "cloud_members": member_names or "-",
+            },
+        )
 
     async def async_step_bluetooth(
         self, discovery_info: BluetoothServiceInfoBleak
@@ -271,7 +462,9 @@ class Scale4ProConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
 
         if user_input is not None:
-            bindkey = _validate_bindkey(user_input[CONF_BINDKEY])
+            if user_input.get("credential_method") == CREDENTIAL_METHOD_CLOUD:
+                return await self._async_enter_cloud_setup(self._discovered_mac)
+            bindkey = _validate_bindkey(str(user_input.get(CONF_BINDKEY, "")))
             ble_token = _validate_ble_token(user_input.get(CONF_BLE_TOKEN, ""))
             if not bindkey:
                 errors[CONF_BINDKEY] = "invalid_bindkey"
@@ -288,13 +481,15 @@ class Scale4ProConfigFlow(ConfigFlow, domain=DOMAIN):
                         CONF_ENABLE_GATT: bool(
                             user_input.get(CONF_ENABLE_GATT, DEFAULT_ENABLE_GATT)
                         ),
-                        CONF_MEMBERS: [],
                     },
                 )
 
         schema = vol.Schema(
             {
-                vol.Required(CONF_BINDKEY): str,
+                vol.Optional(
+                    "credential_method", default=CREDENTIAL_METHOD_MANUAL
+                ): _credential_method_selector(language_of(self.hass)),
+                vol.Optional(CONF_BINDKEY, default=""): str,
                 vol.Optional(CONF_BLE_TOKEN, default=""): str,
                 vol.Optional(CONF_ENABLE_GATT, default=DEFAULT_ENABLE_GATT): bool,
             }
@@ -331,6 +526,8 @@ class Scale4ProConfigFlow(ConfigFlow, domain=DOMAIN):
             mac = _normalize_mac(selected)
             if not MAC_RE.match(mac):
                 return await self.async_step_manual()
+            if user_input.get("credential_method") == CREDENTIAL_METHOD_CLOUD:
+                return await self._async_enter_cloud_setup(mac)
             await self.async_set_unique_id(mac)
             self._abort_if_unique_id_configured()
             self._discovered_mac = mac
@@ -343,7 +540,14 @@ class Scale4ProConfigFlow(ConfigFlow, domain=DOMAIN):
             }
             return self.async_show_form(
                 step_id="user",
-                data_schema=vol.Schema({vol.Required(CONF_MAC): vol.In(choices)}),
+                data_schema=vol.Schema(
+                    {
+                        vol.Required(CONF_MAC): vol.In(choices),
+                        vol.Optional(
+                            "credential_method", default=CREDENTIAL_METHOD_MANUAL
+                        ): _credential_method_selector(language_of(self.hass)),
+                    }
+                ),
             )
 
         return await self.async_step_manual()
@@ -356,7 +560,9 @@ class Scale4ProConfigFlow(ConfigFlow, domain=DOMAIN):
 
         if user_input is not None:
             mac = _normalize_mac(user_input[CONF_MAC])
-            bindkey = _validate_bindkey(user_input[CONF_BINDKEY])
+            if MAC_RE.match(mac) and user_input.get("credential_method") == CREDENTIAL_METHOD_CLOUD:
+                return await self._async_enter_cloud_setup(mac)
+            bindkey = _validate_bindkey(str(user_input.get(CONF_BINDKEY, "")))
             ble_token = _validate_ble_token(user_input.get(CONF_BLE_TOKEN, ""))
 
             if not MAC_RE.match(mac):
@@ -378,14 +584,16 @@ class Scale4ProConfigFlow(ConfigFlow, domain=DOMAIN):
                         CONF_ENABLE_GATT: bool(
                             user_input.get(CONF_ENABLE_GATT, DEFAULT_ENABLE_GATT)
                         ),
-                        CONF_MEMBERS: [],
                     },
                 )
 
         schema = vol.Schema(
             {
                 vol.Required(CONF_MAC): str,
-                vol.Required(CONF_BINDKEY): str,
+                vol.Optional(
+                    "credential_method", default=CREDENTIAL_METHOD_MANUAL
+                ): _credential_method_selector(language_of(self.hass)),
+                vol.Optional(CONF_BINDKEY, default=""): str,
                 vol.Optional(CONF_BLE_TOKEN, default=""): str,
                 vol.Optional(CONF_ENABLE_GATT, default=DEFAULT_ENABLE_GATT): bool,
             }

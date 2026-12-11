@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from homeassistant.config_entries import ConfigEntry, ConfigSubentry
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 
-from .const import CONF_MEMBER_NAME, CONF_MEMBERS, DOMAIN, SUBENTRY_TYPE_MEMBER
+from .const import DOMAIN
 from .coordinator import Scale4ProCoordinator
 from .panel_api import async_register_panel_api, schedule_panel_registration
 from .services import (
@@ -15,7 +15,6 @@ from .services import (
     SERVICE_CLEAR_HISTORY,
     SERVICE_CLOUD_SYNC,
     SERVICE_DELETE_RECORD,
-    SERVICE_GET_HISTORY,
     SERVICE_GET_LOGCAT,
     SERVICE_MERGE_MEMBERS,
     register_services,
@@ -26,42 +25,11 @@ PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
     Platform.SELECT,
     Platform.SWITCH,
-    Platform.BUTTON,
+    Platform.UPDATE,
 ]
-
-async def _async_migrate_legacy_members_to_subentries(
-    hass: HomeAssistant, entry: ConfigEntry
-) -> None:
-    """One-time migration of legacy options/data CONF_MEMBERS list to ConfigSubentries."""
-    legacy_members = entry.options.get(CONF_MEMBERS) or entry.data.get(CONF_MEMBERS)
-    if not isinstance(legacy_members, list) or not legacy_members:
-        return
-    if any(s.subentry_type == SUBENTRY_TYPE_MEMBER for s in entry.subentries.values()):
-        return
-
-    for idx, item in enumerate(legacy_members):
-        if not isinstance(item, dict):
-            continue
-        name = str(item.get(CONF_MEMBER_NAME) or f"Member {idx + 1}")
-        subentry = ConfigSubentry(
-            data=dict(item),
-            subentry_type=SUBENTRY_TYPE_MEMBER,
-            title=name,
-            unique_id=None,
-        )
-        hass.config_entries.async_add_subentry(entry, subentry)
-
-    new_opts = dict(entry.options)
-    new_opts.pop(CONF_MEMBERS, None)
-    new_data = dict(entry.data)
-    new_data.pop(CONF_MEMBERS, None)
-    hass.config_entries.async_update_entry(entry, data=new_data, options=new_opts)
-
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Xiaomi Body Composition Scale 4 Pro from a config entry."""
-    await _async_migrate_legacy_members_to_subentries(hass, entry)
-
     coordinator = Scale4ProCoordinator(hass, entry)
     await coordinator.async_load_history()
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
@@ -94,14 +62,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             "battery_status",
             "offline_records_count",
             "signal_strength",
+            "last_record_time",
+            "last_record_path",
+            "last_gatt_status",
             "stabilized",
             "scale_unit",
             "work_mode",
             "heart_rate_switch",
             "fast_reconnection",
             "active_gatt",
-            "release_bluetooth",
-            "cloud_sync",
+            "firmware",
+            # "release_bluetooth"/"cloud_sync" buttons were removed; leaving
+            # them out of this whitelist makes the orphan cleanup above
+            # unregister their stale entities on existing installs.
         )
     }
     ent_reg = er.async_get(hass)
@@ -148,7 +121,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         if not hass.data[DOMAIN]:
             for svc in (
                 SERVICE_ASSIGN_RECORD,
-                SERVICE_GET_HISTORY,
                 SERVICE_GET_LOGCAT,
                 SERVICE_DELETE_RECORD,
                 SERVICE_CLEAR_HISTORY,

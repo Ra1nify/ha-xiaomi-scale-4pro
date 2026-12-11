@@ -48,19 +48,6 @@ SERVICE_GET_LOGCAT_SCHEMA = vol.Schema(
     }
 )
 
-SERVICE_GET_HISTORY = "get_history"
-SERVICE_GET_HISTORY_SCHEMA = vol.Schema(
-    {
-        vol.Required("member"): str,
-        vol.Optional("start_time"): vol.Coerce(int),
-        vol.Optional("end_time"): vol.Coerce(int),
-        vol.Optional("index"): vol.Coerce(int),
-        vol.Optional("limit", default=20): vol.Coerce(int),
-        vol.Optional("format", default="json"): vol.In(["json", "csv"]),
-        vol.Optional("mac"): str,
-    }
-)
-
 SERVICE_DELETE_RECORD = "delete_record"
 SERVICE_DELETE_SCHEMA = vol.Schema(
     {
@@ -200,42 +187,6 @@ def register_services(hass: HomeAssistant) -> None:
             SERVICE_ASSIGN_RECORD,
             _handle_assign_record,
             schema=SERVICE_ASSIGN_SCHEMA,
-        )
-
-    if not hass.services.has_service(DOMAIN, SERVICE_GET_HISTORY):
-
-        async def _handle_get_history(call: ServiceCall) -> dict[str, Any]:
-            chosen = _pick_coordinator(hass, call.data.get("mac"))
-            language = language_of(hass)
-            try:
-                if call.data.get("format", "json") == "csv":
-                    return chosen.export_member_history(
-                        member=call.data["member"],
-                        fmt="csv",
-                        start_time=call.data.get("start_time"),
-                        end_time=call.data.get("end_time"),
-                        limit=call.data.get("limit", 20),
-                    )
-                return chosen.query_member_history(
-                    member=call.data["member"],
-                    start_time=call.data.get("start_time"),
-                    end_time=call.data.get("end_time"),
-                    index=call.data.get("index"),
-                    limit=call.data.get("limit", 20),
-                )
-            except ValueError as err:
-                raise HomeAssistantError(
-                    service_error(
-                        language, "unknown_member", member=call.data["member"]
-                    )
-                ) from err
-
-        hass.services.async_register(
-            DOMAIN,
-            SERVICE_GET_HISTORY,
-            _handle_get_history,
-            schema=SERVICE_GET_HISTORY_SCHEMA,
-            supports_response=SupportsResponse.ONLY,
         )
 
     if not hass.services.has_service(DOMAIN, SERVICE_GET_LOGCAT):

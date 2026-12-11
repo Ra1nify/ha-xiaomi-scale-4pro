@@ -520,6 +520,41 @@ def test_assign_older_record_does_not_regress_member_state():
     asyncio.run(scenario())
 
 
+def test_drain_pending_events_applies_queued_final():
+    async def scenario():
+        coordinator, hass, _mod = _coordinator()
+        session_mod = load_module("gatt.session")
+
+        class _FakeSession:
+            def __init__(self) -> None:
+                self._pending = [
+                    session_mod.ScaleGattEvent(
+                        type="live", weight_kg=70.5, measure_status=1
+                    ),
+                    session_mod.ScaleGattEvent(
+                        type="final",
+                        weight_kg=70.54,
+                        profile_id=0,
+                        timestamp=TS,
+                        heart_rate=78,
+                        impedance_low_ohm=512.3,
+                        impedance_high_ohm=450.2,
+                        data_status=0,
+                        body={},
+                    ),
+                ]
+
+        fake = _FakeSession()
+        received_final = coordinator._drain_pending_events(fake)
+        assert received_final is True
+        assert fake._pending == []
+        entry = coordinator.history.get_log_entry()
+        assert entry is not None and entry.weight == 70.54
+        await hass.async_drain()
+
+    asyncio.run(scenario())
+
+
 def test_fetch_and_apply_scale_credentials():
     async def scenario():
         coordinator, hass, _mod = _coordinator()
@@ -708,3 +743,223 @@ def test_merge_members_rejects_occupied_slot_and_single_source():
         await hass.async_drain()
 
     asyncio.run(scenario())
+
+
+def test_member_crud_create_update_delete():
+    async def scenario():
+        coordinator, hass, _mod = _coordinator()
+
+        created = await coordinator.async_create_member(
+            {
+                "name": "Alice",
+                "height": 170,
+                "sex": "female",
+                "birthdate": "1990-06-15",
+                "profile_id": 1,
+            }
+        )
+        alice_id = created["member_id"]
+        assert [m.name for m in coordinator.members] == ["Alice"]
+        assert coordinator.members[0].profile_id == 1
+
+        # Occupied slot is rejected.
+        try:
+            await coordinator.async_create_member(
+                {
+                    "name": "Bob",
+                    "height": 180,
+                    "sex": "male",
+                    "birthdate": "1988-01-01",
+                    "profile_id": 1,
+                }
+            )
+            raise AssertionError("expected profile_id_taken")
+        except ValueError as err:
+            assert str(err) == "profile_id_taken"
+
+        # Invalid profile is rejected.
+        try:
+            await coordinator.async_create_member(
+                {
+                    "name": "Bob",
+                    "height": 10,
+                    "sex": "male",
+                    "birthdate": "1988-01-01",
+                    "profile_id": 0,
+                }
+            )
+            raise AssertionError("expected member_profile_invalid")
+        except ValueError as err:
+            assert str(err) == "member_profile_invalid"
+
+        bob = await coordinator.async_create_member(
+            {
+                "name": "Bob",
+                "height": 180,
+                "sex": "male",
+                "birthdate": "1988-01-01",
+                "profile_id": 2,
+            }
+        )
+
+        # Update may keep its own slot but not steal Bob's.
+        updated = await coordinator.async_update_member(
+            alice_id,
+            {
+                "name": "Alice",
+                "height": 180,
+                "sex": "female",
+                "birthdate": "1990-06-15",
+                "profile_id": 1,
+            },
+        )
+        assert updated["member_id"] == alice_id
+        alice = coordinator.resolve_member(alice_id)
+        assert alice is not None and alice.height == 180
+
+        try:
+            await coordinator.async_update_member(
+                alice_id,
+                {
+                    "name": "Alice",
+                    "height": 180,
+                    "sex": "female",
+                    "birthdate": "1990-06-15",
+                    "profile_id": 2,
+                },
+            )
+            raise AssertionError("expected profile_id_taken")
+        except ValueError as err:
+            assert str(err) == "profile_id_taken"
+
+        deleted = await coordinator.async_delete_member(bob["member_id"])
+        assert deleted["deleted"] is True
+        assert [m.name for m in coordinator.members] == ["Alice"]
+
+        try:
+            await coordinator.async_delete_member(bob["member_id"])
+            raise AssertionError("expected Unknown member")
+        except ValueError as err:
+            assert str(err).startswith("Unknown member:")
+        await hass.async_drain()
+
+    asyncio.run(scenario())
+
+
+def test_route_records_diagnostic_path_and_gatt_status():
+    async def scenario():
+        coordinator, hass, _mod = _coordinator()
+        coordinator._route_measurement(
+            weight_kg=70.5,
+            timestamp=TS,
+            record_path="passive",
+        )
+        assert coordinator.device_state.last_record_time == TS
+        assert coordinator.device_state.last_record_path == "passive"
+
+        coordinator._set_gatt_status("login_failed")
+        assert coordinator.device_state.last_gatt_status == "login_failed"
+        await hass.async_drain()
+
+    asyncio.run(scenario())
+
+
+def test_diagnostics_bundle_redacts_secrets():
+    diag = load_module("diagnostics")
+
+    async def scenario():
+        coordinator, hass, _mod = _coordinator()
+        hass.data[const.DOMAIN] = {coordinator.entry.entry_id: coordinator}
+        coordinator._set_gatt_status("ok")
+
+        bundle = await diag.async_get_config_entry_diagnostics(
+            hass, coordinator.entry
+        )
+        assert bundle["entry"]["bindkey_hint"] == "0011…eeff"
+        assert bundle["entry"]["ble_token_hint"] is None
+        assert bundle["device_state"]["last_gatt_status"] == "ok"
+        assert "serial_number_hint" in bundle["device_state"]
+        assert bundle["member_count"] == 0
+        assert bundle["logcat_total"] == 0
+        await hass.async_drain()
+
+    asyncio.run(scenario())
+
+
+def test_gatt_failure_streak_creates_and_clears_issue():
+    async def scenario():
+        coordinator, hass, _mod = _coordinator()
+
+        coordinator._set_gatt_status("login_failed")
+        coordinator._set_gatt_status("login_failed")
+        assert hass.issues_created == []
+
+        coordinator._set_gatt_status("login_failed")
+        assert len(hass.issues_created) == 1
+        issue = hass.issues_created[0]
+        assert issue["domain"] == const.DOMAIN
+        assert issue["issue_id"] == f"gatt_login_failed_{coordinator.entry.entry_id}"
+        assert issue["translation_key"] == "gatt_login_failed"
+        assert issue["is_fixable"] is True
+        assert issue["data"] == {"entry_id": coordinator.entry.entry_id}
+
+        coordinator._set_gatt_status("ok")
+        assert coordinator._gatt_failure_streak == 0
+        assert hass.issues_deleted[-1]["issue_id"] == issue["issue_id"]
+        await hass.async_drain()
+
+    asyncio.run(scenario())
+
+
+def test_repairs_flow_clears_streak_and_backoff():
+    repairs = load_module("repairs")
+
+    async def scenario():
+        coordinator, hass, _mod = _coordinator()
+        hass.data[const.DOMAIN] = {coordinator.entry.entry_id: coordinator}
+        for _ in range(3):
+            coordinator._set_gatt_status("auth_failed")
+        coordinator._gatt_paused_until = 123.0
+        assert len(hass.issues_created) == 1
+
+        flow = await repairs.async_create_fix_flow(
+            hass,
+            f"gatt_login_failed_{coordinator.entry.entry_id}",
+            {"entry_id": coordinator.entry.entry_id},
+        )
+        flow.hass = hass
+
+        form = await flow.async_step_init()
+        assert form["type"] == "form"
+        assert form["step_id"] == "init"
+
+        done = await flow.async_step_init({"retry_now": True})
+        assert done["type"] == "create_entry"
+        assert coordinator._gatt_failure_streak == 0
+        assert coordinator._gatt_paused_until == 0.0
+        assert hass.issues_deleted
+        await hass.async_drain()
+
+    asyncio.run(scenario())
+
+
+def test_firmware_update_entity_tracks_device_state():
+    ha_stubs.install()
+    update_mod = load_module("update")
+    from types import SimpleNamespace
+
+    coordinator, _hass, _mod = _coordinator()
+    coordinator.device_state = coordinator.device_state.__class__(
+        sw_version="2.1.1_0052.0042"
+    )
+    entity = update_mod.Scale4ProFirmwareUpdateEntity(coordinator)
+    assert entity.installed_version == "2.1.1_0052.0042"
+    assert entity.latest_version == "2.1.1_0052.0042"
+    assert entity.unique_id == f"{MAC}_firmware"
+
+    coordinator.device_state = SimpleNamespace(
+        sw_version="2.1.2_0001.0001"
+    )
+    entity._handle_coordinator_update()
+    assert entity.installed_version == "2.1.2_0001.0001"
+    assert entity.latest_version == "2.1.2_0001.0001"

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 import math
 
-from .const import WEIGHT_DATA_STATUS_MATCH_MORE
+from .const import DEFAULT_AGE, WEIGHT_DATA_STATUS_MATCH_MORE
 
 SMALL_OBJECT_MEASURE_STATUS = 5
 SMALL_OBJECT_MAX_WEIGHT_KG = 15.0
@@ -47,25 +47,18 @@ def age_from_birthdate(birthdate: date, today: date | None = None) -> int:
     return max(0, years)
 
 
-def birthdate_from_age(age: int, today: date | None = None) -> date:
-    """Best-effort birthdate (Jan 1) for legacy age-only member records."""
-    ref = today or date.today()
-    return date(max(1900, ref.year - int(age)), 1, 1)
-
-
 @dataclass(frozen=True)
 class MemberProfile:
     """Configured household member profile.
 
-    ``age`` is kept as the legacy fallback for records stored before the
-    birthdate field existed; ``birthdate`` (when set) is the source of truth
-    and ``current_age`` derives the age used by BIA/cloud calculations.
+    ``birthdate`` is the stored source of truth; ``current_age`` derives the
+    age used by BIA/cloud calculations, defaulting to ``DEFAULT_AGE`` when a
+    profile carries no birthdate.
     """
 
     member_id: str
     name: str
     height: float
-    age: int
     sex: str
     profile_id: int = 0
     reference_weight: float | None = None
@@ -75,10 +68,10 @@ class MemberProfile:
 
     @property
     def current_age(self) -> int:
-        """Age derived from the birthdate when available, else the legacy age."""
+        """Age derived from the birthdate, or the default age when unset."""
         if self.birthdate is not None:
             return age_from_birthdate(self.birthdate)
-        return self.age
+        return DEFAULT_AGE
 
 
 @dataclass(frozen=True)
@@ -108,8 +101,8 @@ def identify_weigh_in(
     L1 (hardware): Exact firmware profile_id match when no multi-user collision occurred.
     L2 (biometric): Normalized distance over whichever of (weight, 50 kHz, 250 kHz)
     have both a measurement and a baseline, with a guest threshold that grows
-    with dimensionality.  Dynamic baselines are (weight, imp_low, imp_high)
-    triples; legacy 2-tuples are accepted.
+    with dimensionality.  Dynamic baselines must be (weight, imp_low,
+    imp_high) triples; shorter tuples are ignored.
     """
     # L3: Small object / pet guard
     if measure_status == SMALL_OBJECT_MEASURE_STATUS:
@@ -152,10 +145,11 @@ def identify_weigh_in(
     baselines = dynamic_baselines or {}
     scored: list[tuple[float, MemberProfile, int]] = []
     for member in members:
-        dyn = baselines.get(member.member_id, (None, None, None))
-        dyn_w = dyn[0] if len(dyn) > 0 else None
-        dyn_imp = dyn[1] if len(dyn) > 1 else None
-        dyn_imp_high = dyn[2] if len(dyn) > 2 else None
+        dyn = baselines.get(member.member_id) or ()
+        if len(dyn) >= 3:
+            dyn_w, dyn_imp, dyn_imp_high = dyn[0], dyn[1], dyn[2]
+        else:
+            dyn_w = dyn_imp = dyn_imp_high = None
         ref_w = dyn_w if dyn_w is not None else member.reference_weight
         ref_imp = dyn_imp if dyn_imp is not None else member.reference_impedance
         ref_imp_high = (

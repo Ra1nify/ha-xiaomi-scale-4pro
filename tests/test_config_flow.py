@@ -235,11 +235,12 @@ def test_make_member_dict_stores_birthdate():
     assert "age" not in made
     assert made["reference_weight"] is None
 
-    # Legacy age-only input converts to a Jan 1 birthdate.
-    legacy = config_flow._make_member_dict(
-        {"name": "Bob", "height": 180, "age": 30, "sex": "male"}
+    # Missing birthdate falls back to the default-age Jan 1 birthday.
+    defaulted = config_flow._make_member_dict(
+        {"name": "Bob", "height": 180, "sex": "male"}
     )
-    assert legacy["birthdate"] == f"{date.today().year - 30}-01-01"
+    assert defaulted["birthdate"] == f"{date.today().year - 30}-01-01"
+    assert "age" not in defaulted
 
 
 def test_member_schema_slot_options_label_occupancy():
@@ -330,6 +331,168 @@ def test_pin_settings_step_stores_only_digest(monkeypatch):
         )
         assert cleared["data"]["pin_enabled"] is False
         assert cleared["data"]["pin_hash"] == ""
+        await flow.hass.async_drain()
+
+    asyncio.run(scenario())
+
+
+class _SetupFlow(config_flow.Scale4ProConfigFlow):
+    """Config (add-device) flow with recorded UI calls."""
+
+    def __init__(self, hass) -> None:
+        super().__init__()
+        self.hass = hass
+        self.ui: list[tuple[str, dict]] = []
+        self.unique_id: str | None = None
+
+    async def async_set_unique_id(self, unique_id):
+        self.unique_id = unique_id
+
+    def _abort_if_unique_id_configured(self):
+        return None
+
+    def _async_current_entries(self):
+        return []
+
+    def async_show_form(self, **kwargs):
+        self.ui.append(("form", kwargs))
+        return {"type": "form", **kwargs}
+
+    def async_show_progress(self, **kwargs):
+        self.ui.append(("progress", kwargs))
+        return {"type": "progress", **kwargs}
+
+    def async_show_progress_done(self, *, next_step_id):
+        self.ui.append(("progress_done", {"next_step_id": next_step_id}))
+        return {"type": "progress_done", "next_step_id": next_step_id}
+
+    def async_abort(self, reason):
+        self.ui.append(("abort", {"reason": reason}))
+        return {"type": "abort", "reason": reason}
+
+    def async_create_entry(self, title=None, data=None, **kwargs):
+        return {"type": "create_entry", "title": title, "data": data, **kwargs}
+
+
+class _FakeSetupCloudClient:
+    """Stands in for XiaomiScaleCloudClient during setup credential fetch."""
+
+    def __init__(self, session, creds) -> None:
+        self.creds = creds
+
+    async def fetch_scale_credentials(self, mac):
+        return {"did": "did-1", "token": "A" * 24, "beaconkey": "B" * 32}
+
+    async def get_user_list(self):
+        from datetime import datetime, timezone
+
+        birth_ms = int(
+            datetime(1990, 6, 15, tzinfo=timezone.utc).timestamp() * 1000
+        )
+        return [
+            cloud.CloudMember(
+                account_id="acc1",
+                account_code=1,
+                name="Alice",
+                height=170,
+                age=35,
+                sex="female",
+                birth_ms=birth_ms,
+            )
+        ]
+
+
+def _make_setup_flow(monkeypatch):
+    backend = _FakeQrBackend()
+    cloud_flow = load_module("config_flow_cloud")
+    monkeypatch.setattr(cloud_flow, "start_qr_login", backend.start_qr_login)
+    monkeypatch.setattr(cloud_flow, "poll_qr_login", backend.poll_qr_login)
+    monkeypatch.setattr(
+        config_flow, "XiaomiScaleCloudClient", _FakeSetupCloudClient
+    )
+    flow = _SetupFlow(ha_stubs.FakeHass())
+    flow._discovered_mac = MAC
+    return flow, backend
+
+
+def test_setup_cloud_qr_fetches_keys_and_imports_member(monkeypatch):
+    flow, backend = _make_setup_flow(monkeypatch)
+
+    async def scenario():
+        # Choosing the cloud method on the credentials form goes to QR region.
+        region = await flow.async_step_bluetooth_confirm(
+            {"credential_method": "cloud"}
+        )
+        assert region["step_id"] == "cloud_auth"
+        assert flow._setup_mac == MAC
+        assert flow.unique_id == MAC
+
+        qr = await flow.async_step_cloud_auth({"cloud_region": "cn"})
+        assert qr["step_id"] == "cloud_qr"
+
+        backend.confirm()
+        await flow._qr_poll_task
+
+        done = await flow.async_step_cloud_finish()
+        assert done == {"type": "progress_done", "next_step_id": "setup_credentials"}
+        assert flow._fetched_setup_credentials == {
+            "token": "a" * 24,
+            "beaconkey": "b" * 32,
+            "did": "did-1",
+        }
+
+        form = await flow.async_step_setup_credentials()
+        assert form["step_id"] == "setup_credentials"
+        assert form["description_placeholders"]["token_hint"] == "aaaa…aaaa"
+        assert form["description_placeholders"]["beaconkey_hint"] == "bbbb…bbbb"
+        assert form["description_placeholders"]["cloud_members"] == "Alice"
+        schema_keys = {
+            getattr(k, "schema", k) for k in form["data_schema"].schema
+        }
+        assert "import_cloud_members" in schema_keys
+
+        created = await flow.async_step_setup_credentials(
+            {
+                "bindkey": "B" * 32,
+                "ble_token": "A" * 24,
+                "enable_gatt": True,
+                "import_cloud_members": True,
+            }
+        )
+        data = created["data"]
+        assert data["mac"] == MAC
+        assert data["bindkey"] == "b" * 32
+        assert data["ble_token"] == "a" * 24
+        assert data["cloud_enabled"] is True
+        assert data["cloud_did"] == "did-1"
+        assert "members" not in data
+        subentries = created.get("subentries") or []
+        assert len(subentries) == 1
+        assert subentries[0]["subentry_type"] == "member"
+        assert subentries[0]["title"] == "Alice"
+        member = subentries[0]["data"]
+        assert member["name"] == "Alice"
+        assert member["sex"] == "female"
+        assert member["profile_id"] == 1
+        assert member["birthdate"] == "1990-06-15"
+        await flow.hass.async_drain()
+
+    asyncio.run(scenario())
+
+
+def test_setup_manual_path_still_creates_entry(monkeypatch):
+    flow, _backend = _make_setup_flow(monkeypatch)
+
+    async def scenario():
+        bad = await flow.async_step_bluetooth_confirm({})
+        assert bad["errors"] == {"bindkey": "invalid_bindkey"}
+
+        created = await flow.async_step_bluetooth_confirm(
+            {"bindkey": "C" * 32, "ble_token": "", "enable_gatt": True}
+        )
+        assert created["type"] == "create_entry"
+        assert created["data"]["bindkey"] == "c" * 32
+        assert "members" not in created["data"]
         await flow.hass.async_drain()
 
     asyncio.run(scenario())

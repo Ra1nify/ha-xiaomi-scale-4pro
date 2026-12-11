@@ -126,6 +126,7 @@ class Scale4ProCoordinator(RecordOperationsMixin, CloudSyncMixin, GattRuntimeMix
         self._pending_commands: dict[str, Any] = {}
         self._last_gatt_attempt: float = 0.0
         self._gatt_paused_until: float = 0.0
+        self._gatt_failure_streak: int = 0
         self._device_info_fetched: bool = False
         self._cached_cloud_members: list[CloudMember] = []
         self._stopped = False
@@ -175,6 +176,15 @@ class Scale4ProCoordinator(RecordOperationsMixin, CloudSyncMixin, GattRuntimeMix
                     serial_number=dev_cfg.get(
                         "serial_number", self.device_state.serial_number
                     ),
+                    last_record_time=dev_cfg.get(
+                        "last_record_time", self.device_state.last_record_time
+                    ),
+                    last_record_path=dev_cfg.get(
+                        "last_record_path", self.device_state.last_record_path
+                    ),
+                    last_gatt_status=dev_cfg.get(
+                        "last_gatt_status", self.device_state.last_gatt_status
+                    ),
                 )
 
     def _schedule_save(self) -> None:
@@ -212,6 +222,9 @@ class Scale4ProCoordinator(RecordOperationsMixin, CloudSyncMixin, GattRuntimeMix
                         "battery_status": self.device_state.battery_status,
                         "sw_version": self.device_state.sw_version,
                         "serial_number": self.device_state.serial_number,
+                        "last_record_time": self.device_state.last_record_time,
+                        "last_record_path": self.device_state.last_record_path,
+                        "last_gatt_status": self.device_state.last_gatt_status,
                     },
                 }
             )
@@ -272,7 +285,7 @@ class Scale4ProCoordinator(RecordOperationsMixin, CloudSyncMixin, GattRuntimeMix
         self._cancel_ble = async_register_callback(
             self.hass,
             self._handle_ble_advertisement,
-            BluetoothCallbackMatcher(address=self.mac),
+            BluetoothCallbackMatcher(address=self.mac, connectable=False),
             BluetoothScanningMode.ACTIVE,
         )
         _LOGGER.debug(
@@ -354,9 +367,10 @@ class Scale4ProCoordinator(RecordOperationsMixin, CloudSyncMixin, GattRuntimeMix
         data_status: int = 0,
         scale_body: dict[str, Any] | None = None,
         emit_event: bool = True,
+        record_path: str | None = None,
     ) -> IdentificationResult:
         """Delegate to routing.route_measurement."""
-        return route_measurement(self, weight_kg=weight_kg, timestamp=timestamp, profile_id=profile_id, heart_rate=heart_rate, impedance_low=impedance_low, impedance_high=impedance_high, measure_status=measure_status, data_status=data_status, scale_body=scale_body, emit_event=emit_event)
+        return route_measurement(self, weight_kg=weight_kg, timestamp=timestamp, profile_id=profile_id, heart_rate=heart_rate, impedance_low=impedance_low, impedance_high=impedance_high, measure_status=measure_status, data_status=data_status, scale_body=scale_body, emit_event=emit_event, record_path=record_path)
 
     @callback
     def _handle_ble_advertisement(
@@ -420,6 +434,7 @@ class Scale4ProCoordinator(RecordOperationsMixin, CloudSyncMixin, GattRuntimeMix
             impedance_low=impedance_low,
             impedance_high=impedance_high,
             emit_event=True,
+            record_path="passive",
         )
 
     @callback
