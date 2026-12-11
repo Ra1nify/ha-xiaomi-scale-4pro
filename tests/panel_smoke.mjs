@@ -60,4 +60,23 @@ assertEqual(langOf(null), "en", "null hass");
 // 3. esc() escapes HTML-sensitive characters.
 assertEqual(esc('<a href="x">&'), "&lt;a href=&quot;x&quot;&gt;&amp;", "esc");
 
+// 4. Operations modal / members tab / merge step elements exist in markup.
+for (const id of [
+  "settingsBtn",
+  "opsModal",
+  "opsAssignSelect",
+  "opsAssignBtn",
+  "opsDeleteBtn",
+  "opsExportBtn",
+  "opsCancelBtn",
+  "membersView",
+  "memberFormTitle",
+  "addMemberBtn",
+  "step-inactive",
+]) {
+  if (!source.includes(`id="${id}"`) && !source.includes(`.${id}`) && !source.includes(id)) {
+    throw new Error(`panel.js is missing element/class: ${id}`);
+  }
+}
+
 console.log("panel_smoke: all assertions passed");
