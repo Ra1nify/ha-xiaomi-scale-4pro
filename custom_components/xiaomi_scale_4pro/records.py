@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, replace
 import csv
+from datetime import date
 import io
 from typing import Any
 
@@ -359,9 +360,10 @@ class RecordOperationsMixin:
             raise ValueError("merge_profile_invalid") from None
         if (
             not name
-            or not (50 <= height <= 250)
+            or not (50 <= height <= 300)
             or sex not in (SEX_MALE, SEX_FEMALE)
             or birthdate is None
+            or birthdate > date.today()
             or not (0 <= profile_id <= MAX_SCALE_SLOTS)
         ):
             raise ValueError("merge_profile_invalid")
@@ -451,9 +453,10 @@ class RecordOperationsMixin:
             raise ValueError("member_profile_invalid") from None
         if (
             not name
-            or not (50 <= height <= 250)
+            or not (50 <= height <= 300)
             or sex not in (SEX_MALE, SEX_FEMALE)
             or birthdate is None
+            or birthdate > date.today()
             or not (0 <= profile_id <= MAX_SCALE_SLOTS)
         ):
             raise ValueError("member_profile_invalid")

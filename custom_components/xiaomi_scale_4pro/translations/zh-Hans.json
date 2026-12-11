@@ -179,6 +179,13 @@
           "use_token": "保存 BLE token",
           "use_beaconkey": "保存 Beaconkey"
         }
+      },
+      "cloud_sync_overwrite": {
+        "title": "选择覆写",
+        "description": "以下用户将被同步（已选 {selected_count}）。可在此选择哪些用户覆写已有数据。HAOS {ha_used}/{ha_max}，米家 {mi_used}/{mi_max}。",
+        "data": {
+          "overwrite_pairs": "覆写（未选则叠加）"
+        }
       }
     },
     "progress": {

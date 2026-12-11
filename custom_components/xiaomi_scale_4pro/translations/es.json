@@ -179,6 +179,13 @@
           "use_token": "Guardar token BLE",
           "use_beaconkey": "Guardar beaconkey"
         }
+      },
+      "cloud_sync_overwrite": {
+        "title": "Selección de sobrescritura",
+        "description": "Estos usuarios se sincronizarán ({selected_count} seleccionados). Elige opcionalmente cuáles sobrescriben los datos existentes. HAOS {ha_used}/{ha_max}, Mi Home {mi_used}/{mi_max}.",
+        "data": {
+          "overwrite_pairs": "Sobrescribir (sin marcar = fusionar)"
+        }
       }
     },
     "progress": {

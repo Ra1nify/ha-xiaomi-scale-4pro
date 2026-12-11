@@ -319,7 +319,11 @@ class CloudOptionsMixin(CloudQrMixin):
     async def _async_step_cloud_sync_direction(
         self, direction: str, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
-        """Render paired sync table (HAOS | MiHome | Sync | Overwrite) and execute."""
+        """Step 1 of cloud sync: select which paired rows to sync.
+
+        Submitting advances to the overwrite step, which only offers the
+        rows selected here (overwrite can never apply to an unsynced row).
+        """
         coordinator = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
         if coordinator is None:
             return self.async_abort(reason="not_loaded")
@@ -341,25 +345,9 @@ class CloudOptionsMixin(CloudQrMixin):
         )
 
         if user_input is not None and not errors:
-            sync_keys = list(user_input.get("sync_pairs") or [])
-            overwrite_keys = list(user_input.get("overwrite_pairs") or [])
-            try:
-                await coordinator.async_cloud_sync_pairs(
-                    direction=direction,
-                    selected_keys=sync_keys,
-                    overwrite_keys=overwrite_keys,
-                )
-                return self.async_create_entry(
-                    title="", data=dict(self.config_entry.options)
-                )
-            except CloudSlotLimitError:
-                errors["base"] = "cloud_slot_limit"
-            except CloudAuthError:
-                errors["base"] = "cloud_slot_stale"
-            except ValueError:
-                errors["base"] = "cloud_no_selection"
-            except Exception:  # noqa: BLE001
-                errors["base"] = "cloud_sync_failed"
+            self._pending_sync_direction = direction
+            self._pending_sync_keys = list(user_input.get("sync_pairs") or [])
+            return await self.async_step_cloud_sync_overwrite()
 
         # Filter rows relevant to this direction
         relevant = [
@@ -386,7 +374,6 @@ class CloudOptionsMixin(CloudQrMixin):
         schema = vol.Schema(
             {
                 vol.Required("sync_pairs", default=default_sync): selector,
-                vol.Optional("overwrite_pairs", default=[]): selector,
             }
         )
         return self.async_show_form(
@@ -398,6 +385,86 @@ class CloudOptionsMixin(CloudQrMixin):
                 "ha_max": str(MAX_MEMBERS),
                 "mi_used": str(len(mi_users)),
                 "mi_max": str(6),
+            },
+        )
+
+    async def async_step_cloud_sync_overwrite(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        """Step 2 of cloud sync: pick overwrite rows among the synced ones."""
+        direction = getattr(self, "_pending_sync_direction", None)
+        selected = getattr(self, "_pending_sync_keys", None)
+        if direction is None or selected is None:
+            return await self.async_step_cloud_sync_menu()
+
+        coordinator = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
+        if coordinator is None:
+            return self.async_abort(reason="not_loaded")
+
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            # Overwrite is restricted to rows selected for sync in step 1;
+            # anything else is dropped rather than widening the selection.
+            overwrite_keys = [
+                key
+                for key in list(user_input.get("overwrite_pairs") or [])
+                if key in selected
+            ]
+            try:
+                await coordinator.async_cloud_sync_pairs(
+                    direction=direction,
+                    selected_keys=list(selected),
+                    overwrite_keys=overwrite_keys,
+                )
+                return self.async_create_entry(
+                    title="", data=dict(self.config_entry.options)
+                )
+            except CloudSlotLimitError:
+                errors["base"] = "cloud_slot_limit"
+            except CloudAuthError:
+                errors["base"] = "cloud_slot_stale"
+            except ValueError:
+                errors["base"] = "cloud_no_selection"
+            except Exception:  # noqa: BLE001
+                errors["base"] = "cloud_sync_failed"
+
+        # Labels for the selected rows only (best-effort refetch).
+        labels: dict[str, str] = {}
+        mi_users: list = []
+        try:
+            mi_users = await coordinator.async_fetch_cloud_slots()
+        except Exception:  # noqa: BLE001
+            mi_users = list(getattr(coordinator, "_cached_cloud_members", []))
+            errors.setdefault("base", "cloud_sync_failed")
+        pairs = build_sync_pairs(
+            coordinator.members, mi_users, coordinator.get_cloud_bindings()
+        )
+        for pair in pairs:
+            if pair.pair_key in selected:
+                labels[pair.pair_key] = pair.label
+        options = [
+            SelectOptionDict(value=key, label=labels.get(key, key))
+            for key in selected
+        ]
+        selector = SelectSelector(
+            SelectSelectorConfig(
+                options=options,
+                multiple=True,
+                mode=SelectSelectorMode.LIST,
+            )
+        )
+        return self.async_show_form(
+            step_id="cloud_sync_overwrite",
+            data_schema=vol.Schema(
+                {vol.Optional("overwrite_pairs", default=[]): selector}
+            ),
+            errors=errors,
+            description_placeholders={
+                "ha_used": str(len(coordinator.members)),
+                "ha_max": str(MAX_MEMBERS),
+                "mi_used": str(len(mi_users)),
+                "mi_max": str(6),
+                "selected_count": str(len(selected)),
             },
         )
 

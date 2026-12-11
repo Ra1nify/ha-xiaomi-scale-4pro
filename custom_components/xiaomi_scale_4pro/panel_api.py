@@ -29,7 +29,14 @@ from .const import (
 )
 from .coordinator import Scale4ProCoordinator, pick_coordinator
 from .security import mutation_error_key
-from .texts import device_title, language_of, merge_error_key, panel_title, service_error
+from .texts import (
+    device_title,
+    language_of,
+    merge_error_key,
+    panel_title,
+    service_error,
+    trend_title,
+)
 
 
 def _error(
@@ -541,6 +548,7 @@ async def _async_register_panel(hass: HomeAssistant) -> None:
         from homeassistant.components import panel_custom
 
         panel_js = Path(__file__).parent / "panel.js"
+        trend_js = Path(__file__).parent / "trend.js"
         if hasattr(hass.http, "async_register_static_paths"):
             try:
                 from homeassistant.components.http import StaticPathConfig
@@ -553,13 +561,23 @@ async def _async_register_panel(hass: HomeAssistant) -> None:
                         url_path="/xiaomi-scale-4pro-panel/panel.js",
                         path=str(panel_js),
                         cache_headers=False,
-                    )
+                    ),
+                    StaticPathConfig(
+                        url_path="/xiaomi-scale-4pro-trend/trend.js",
+                        path=str(trend_js),
+                        cache_headers=False,
+                    ),
                 ]
             )
         else:  # older Home Assistant versions
             hass.http.register_static_path(
                 "/xiaomi-scale-4pro-panel/panel.js",
                 str(panel_js),
+                cache_headers=False,
+            )
+            hass.http.register_static_path(
+                "/xiaomi-scale-4pro-trend/trend.js",
+                str(trend_js),
                 cache_headers=False,
             )
         await panel_custom.async_register_panel(
@@ -577,6 +595,19 @@ async def _async_register_panel(hass: HomeAssistant) -> None:
             # No config_panel_domain: that would replace the integration's
             # Configure entry with this panel in the integrations list.
         )
+        try:
+            await panel_custom.async_register_panel(
+                hass,
+                frontend_url_path="xiaomi-scale-4pro-trend",
+                webcomponent_name="xiaomi-scale-4pro-trend",
+                sidebar_title=trend_title(language_of(hass)),
+                sidebar_icon="mdi:chart-line",
+                module_url="/xiaomi-scale-4pro-trend/trend.js",
+                config={"domain": DOMAIN},
+                require_admin=False,
+            )
+        except Exception:  # noqa: BLE001 - trend panel is optional too
+            _LOGGER.exception("Failed to register the Xiaomi Scale trend panel")
     except Exception:  # noqa: BLE001
         # The panel is an optional UI surface; never block the integration.
         hass.data.pop(flag, None)

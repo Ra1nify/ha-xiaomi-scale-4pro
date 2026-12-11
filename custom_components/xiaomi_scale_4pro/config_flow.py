@@ -197,7 +197,7 @@ def _member_schema(
         ): str,
         vol.Required(
             CONF_HEIGHT, default=defaults.get(CONF_HEIGHT, DEFAULT_HEIGHT)
-        ): _number_box(50, 250),
+        ): _number_box(50, 300),
         vol.Required(
             CONF_BIRTHDATE, default=_default_birthdate(defaults)
         ): DateSelector(),
@@ -244,6 +244,10 @@ def _make_member_dict(
     ref_imp = float(user_input.get(CONF_REF_IMPEDANCE, 0) or 0)
     name = str(user_input.get(CONF_MEMBER_NAME, "")).strip() or "Member"
     birthdate = parse_birthdate(user_input.get(CONF_BIRTHDATE))
+    if birthdate is not None and birthdate > date.today():
+        # The HA date selector has no max-date config in this version;
+        # clamp future selections to today instead of storing them.
+        birthdate = date.today()
     if birthdate is None:
         # Forms always supply a birthdate; fall back to the default-age
         # birthday so programmatic callers without one still produce a

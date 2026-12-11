@@ -97,6 +97,14 @@ def _int(value: str) -> int | None:
     return int(value) if value.lstrip("-").isdigit() else None
 
 
+def _safe_int(value: object) -> int | None:
+    """Best-effort int conversion for MIoT property values."""
+    try:
+        return int(float(value)) if isinstance(value, str) else int(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+
+
 def _div10(value: int | None) -> float | None:
     return round(value / 10.0, 1) if value is not None else None
 
@@ -127,11 +135,11 @@ def parse_cmtp_payload(plaintext: bytes) -> ScaleGattEvent:
                 elif siid == SIID_DEVICE_INFO and piid == PIID_SERIAL_NUMBER:
                     sn = str(val)
                 elif siid == SIID_DEVICE_CONTROL and piid == PIID_BATTERY:
-                    batt = int(val)
+                    batt = _safe_int(val)
                 elif siid == SIID_SCALE_SETTINGS and piid == PIID_UNIT:
-                    unit = int(val)
+                    unit = _safe_int(val)
                 elif siid == SIID_SPECIAL_MODE and piid == PIID_WORK_MODE:
-                    work_mode = int(val)
+                    work_mode = _safe_int(val)
             return ScaleGattEvent(
                 type="prop_reply" if msg.op == OP_GET_PROP_REPLY else "prop_changed",
                 battery_status=batt,

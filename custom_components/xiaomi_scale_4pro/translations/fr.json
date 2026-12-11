@@ -179,6 +179,13 @@
           "use_token": "Enregistrer le token BLE",
           "use_beaconkey": "Enregistrer la beaconkey"
         }
+      },
+      "cloud_sync_overwrite": {
+        "title": "Sélection de l'écrasement",
+        "description": "Ces utilisateurs seront synchronisés ({selected_count} sélectionnés). Choisissez éventuellement lesquels écrasent les données existantes. HAOS {ha_used}/{ha_max}, Mi Home {mi_used}/{mi_max}.",
+        "data": {
+          "overwrite_pairs": "Écraser (décoché = fusionner)"
+        }
       }
     },
     "progress": {

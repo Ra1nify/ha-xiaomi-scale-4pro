@@ -178,7 +178,7 @@ merge_members:
       selector:
         number:
           min: 50
-          max: 250
+          max: 300
           mode: box
     sex:
       name: Sex

@@ -15,7 +15,7 @@ const cut = source.indexOf("class XiaomiScalePanel");
 if (cut <= 0) {
   throw new Error("panel class marker not found in panel.js");
 }
-const prefix = source.slice(0, cut);
+const prefix = source.slice(0, cut).replace(/^export \{[^}]*\};$/m, "");
 const { STRINGS, langOf, esc } = new Function(
   `${prefix}\nreturn { STRINGS, langOf, esc };`
 )();
@@ -70,12 +70,33 @@ for (const id of [
   "opsExportBtn",
   "opsCancelBtn",
   "membersView",
+  "memberModal",
   "memberFormTitle",
   "addMemberBtn",
   "step-inactive",
 ]) {
   if (!source.includes(`id="${id}"`) && !source.includes(`.${id}`) && !source.includes(id)) {
     throw new Error(`panel.js is missing element/class: ${id}`);
+  }
+}
+
+// 5. Trend panel module exists, imports shared helpers, defines its element
+//    and covers every body metric.
+const trendSource = fs.readFileSync(
+  path.join(here, "..", "custom_components", "xiaomi_scale_4pro", "trend.js"),
+  "utf8",
+);
+for (const marker of [
+  'from "/xiaomi-scale-4pro-panel/panel.js"',
+  'customElements.define("xiaomi-scale-4pro-trend"',
+  "lean_body_mass",
+  "visceral_fat",
+  "body_score",
+  "bone_mass",
+  "protein",
+]) {
+  if (!trendSource.includes(marker)) {
+    throw new Error(`trend.js is missing marker: ${marker}`);
   }
 }
 

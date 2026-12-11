@@ -409,7 +409,14 @@ class Scale4ProCoordinator(RecordOperationsMixin, CloudSyncMixin, GattRuntimeMix
         elif service_info.rssi is not None:
             self._notify_listeners()
 
-        if self._enable_gatt and not self._stopped:
+        # Only connectable advertisements can lead to a GATT session; idle
+        # non-connectable frames still feed RSSI/passive parsing above but
+        # must not spawn doomed connection attempts while the scale sleeps.
+        if (
+            self._enable_gatt
+            and not self._stopped
+            and getattr(service_info, "connectable", True)
+        ):
             self._maybe_start_gatt_session(service_info.device)
 
     @callback

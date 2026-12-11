@@ -10,6 +10,7 @@ auth = load_module("gatt.auth")
 miot = load_module("gatt.miot")
 offline = load_module("gatt.offline")
 session = load_module("gatt.session")
+const = load_module("const")
 
 
 def test_crypto_roundtrip_and_hmac():
@@ -193,3 +194,20 @@ def test_offline_record_parsing():
     assert r.body["body_fat"] == 25.0
     assert r.body["body_score"] == 78
     assert r.body["body_type"] == "overweight"
+
+
+def test_battery_status_name_enum_and_percent():
+    # Native enum values pass through unchanged.
+    assert const.battery_status_name(0) == "full"
+    assert const.battery_status_name(1) == "low"
+    assert const.battery_status_name(2) == "empty"
+    # Percentage-style reports are bucketed.
+    assert const.battery_status_name(87) == "full"
+    assert const.battery_status_name(25) == "low"
+    assert const.battery_status_name(10) == "empty"
+    assert const.battery_status_name("64") == "full"
+    # Out-of-range / malformed values are ignored.
+    assert const.battery_status_name(140) is None
+    assert const.battery_status_name(-1) is None
+    assert const.battery_status_name(None) is None
+    assert const.battery_status_name("abc") is None

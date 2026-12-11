@@ -179,6 +179,13 @@
           "use_token": "BLE 토큰 저장",
           "use_beaconkey": "Beaconkey 저장"
         }
+      },
+      "cloud_sync_overwrite": {
+        "title": "덮어쓰기 선택",
+        "description": "이 사용자들은 동기화됩니다({selected_count}개 선택). 기존 데이터를 덮어쓸 사용자를 선택하세요. HAOS {ha_used}/{ha_max}, Mi Home {mi_used}/{mi_max}.",
+        "data": {
+          "overwrite_pairs": "덮어쓰기 (미선택 시 병합)"
+        }
       }
     },
     "progress": {

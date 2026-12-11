@@ -25,9 +25,9 @@ from homeassistant.helpers.issue_registry import (
 )
 
 from .const import (
-    BATTERY_STATUS_MAP,
     CODE_TO_UNIT,
     CODE_TO_WORK_MODE,
+    battery_status_name,
     DOMAIN,
     EVENT_BABY_WEIGHT,
     EVENT_BALANCE_RESULT,
@@ -271,6 +271,7 @@ class GattRuntimeMixin:
                 session.mark_disconnected()
 
         client: BleakClient | None = None
+        login_ok = False
         try:
             client = await establish_connection(
                 BleakClient,
@@ -283,6 +284,7 @@ class GattRuntimeMixin:
             await session.login()
             self._active_session = session
             self._set_gatt_status("ok")
+            login_ok = True
             _LOGGER.debug("GATT login succeeded for %s", self.mac)
 
             await self._async_flush_pending_commands(session)
@@ -322,10 +324,12 @@ class GattRuntimeMixin:
 
             try:
                 batt = await session.read_battery(timeout=3.0)
-                if batt is not None and batt in BATTERY_STATUS_MAP:
+                mapped_batt = battery_status_name(batt)
+                _LOGGER.debug("GATT battery raw=%s mapped=%s", batt, mapped_batt)
+                if mapped_batt is not None:
                     self.device_state = replace(
                         self.device_state,
-                        battery_status=BATTERY_STATUS_MAP[batt],
+                        battery_status=mapped_batt,
                     )
                     self._notify_listeners()
                     await self._async_save_history()
@@ -394,13 +398,17 @@ class GattRuntimeMixin:
             raise
         except TimeoutError as err:
             _LOGGER.debug("GATT session ended for %s: %s", self.mac, err)
-            self._set_gatt_status("timeout")
+            # Pre-login timeouts usually mean the scale is asleep/unreachable,
+            # not a broken session; do not overwrite the last good status.
+            if login_ok:
+                self._set_gatt_status("timeout")
         except AuthError as err:
             _LOGGER.debug("GATT session ended for %s: %s", self.mac, err)
             self._set_gatt_status("auth_failed")
         except Exception as err:  # noqa: BLE001
             _LOGGER.debug("GATT connection error for %s: %s", self.mac, err)
-            self._set_gatt_status("connection_error")
+            if login_ok:
+                self._set_gatt_status("connection_error")
             # Polite backoff so we don't fight Mi Home App if it holds the scale
             self._gatt_paused_until = time.monotonic() + GATT_FAILURE_BACKOFF_SECONDS
         finally:
@@ -454,13 +462,11 @@ class GattRuntimeMixin:
                 self._notify_listeners()
         elif event.type == "prop_changed":
             changed = False
-            if (
-                event.battery_status is not None
-                and event.battery_status in BATTERY_STATUS_MAP
-            ):
+            mapped_batt = battery_status_name(event.battery_status)
+            if mapped_batt is not None:
                 self.device_state = replace(
                     self.device_state,
-                    battery_status=BATTERY_STATUS_MAP[event.battery_status],
+                    battery_status=mapped_batt,
                 )
                 changed = True
             if event.unit_code is not None:
@@ -475,14 +481,12 @@ class GattRuntimeMixin:
                     changed = True
             if changed:
                 self._notify_listeners()
-        elif (
-            event.type == "battery"
-            and event.battery_status is not None
-            and event.battery_status in BATTERY_STATUS_MAP
-        ):
+        elif event.type == "battery" and (
+            mapped_batt := battery_status_name(event.battery_status)
+        ) is not None:
             self.device_state = replace(
                 self.device_state,
-                battery_status=BATTERY_STATUS_MAP[event.battery_status],
+                battery_status=mapped_batt,
             )
             self._notify_listeners()
         elif event.type == "unit_status" and event.unit_code is not None:

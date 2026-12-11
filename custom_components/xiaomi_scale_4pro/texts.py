@@ -76,6 +76,60 @@ def panel_title(language: str) -> str:
     return _PANEL_TITLES.get(language, _PANEL_TITLES["en"])
 
 
+_TREND_TITLES = {
+    "en": "Scale trend",
+    "zh-Hans": "体脂秤趋势",
+    "zh-Hant": "體脂秤趨勢",
+    "fr": "Tendances de la balance",
+    "ja": "体組成計の推移",
+    "ko": "체중계 추세",
+    "es": "Tendencias de la báscula",
+}
+
+
+def trend_title(language: str) -> str:
+    """Return the localized sidebar title for the trend panel."""
+    return _TREND_TITLES.get(language, _TREND_TITLES["en"])
+
+
+_FIRMWARE_LABELS = {
+    "en": "Firmware",
+    "zh-Hans": "固件",
+    "zh-Hant": "韌體",
+    "fr": "Firmware",
+    "ja": "ファームウェア",
+    "ko": "펌웨어",
+    "es": "Firmware",
+}
+
+
+def firmware_label(language: str) -> str:
+    """Return the localized firmware entity name prefix."""
+    return _FIRMWARE_LABELS.get(language, _FIRMWARE_LABELS["en"])
+
+
+_FIRMWARE_UPDATE_SUFFIXES = {
+    "en": " (update available)",
+    "zh-Hans": "（有更新）",
+    "zh-Hant": "（有更新）",
+    "fr": " (mise à jour disponible)",
+    "ja": "（更新あり）",
+    "ko": " (업데이트 있음)",
+    "es": " (actualización disponible)",
+}
+
+
+def firmware_update_suffix(language: str) -> str:
+    """Return the localized suffix shown when a newer firmware is known.
+
+    HA cannot query Xiaomi for the latest build, so callers only append
+    this when a genuinely newer version string is known to differ.
+    """
+    return _FIRMWARE_UPDATE_SUFFIXES.get(
+        language, _FIRMWARE_UPDATE_SUFFIXES["en"]
+    )
+
+
 _PERSON_LABELS = {
     "guest": {
         "en": "Guest",

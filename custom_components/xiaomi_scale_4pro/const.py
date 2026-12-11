@@ -90,6 +90,28 @@ BATTERY_STATUS_MAP: dict[int, str] = {
     2: "empty",
 }
 
+
+def battery_status_name(raw: object) -> str | None:
+    """Map a raw battery value to full/low/empty.
+
+    Firmware normally reports the 0/1/2 enum above; some builds report a
+    0-100 percentage instead, which is bucketed here (values outside both
+    schemes yield None and leave the previous state untouched).
+    """
+    try:
+        value = int(float(raw)) if isinstance(raw, str) else int(raw)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+    if value in BATTERY_STATUS_MAP:
+        return BATTERY_STATUS_MAP[value]
+    if 0 <= value <= 100:  # percentage-style report
+        if value >= 40:
+            return BATTERY_STATUS_MAP[0]
+        if value >= 15:
+            return BATTERY_STATUS_MAP[1]
+        return BATTERY_STATUS_MAP[2]
+    return None
+
 WEIGHT_DATA_STATUS_SUCCESS = 0
 WEIGHT_DATA_STATUS_ONLY_WEIGHT = 1
 WEIGHT_DATA_STATUS_UNMATCH = 2

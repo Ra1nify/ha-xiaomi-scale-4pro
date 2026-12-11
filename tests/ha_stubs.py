@@ -196,6 +196,7 @@ def _install_ha() -> None:
     _module(
         "homeassistant.helpers.selector",
         DateSelector=_CallableStub,
+        DateSelectorConfig=lambda **kw: SimpleNamespace(**kw),
         NumberSelector=_CallableStub,
         NumberSelectorConfig=lambda **kw: SimpleNamespace(**kw),
         NumberSelectorMode=SimpleNamespace(BOX="box", SLIDER="slider"),

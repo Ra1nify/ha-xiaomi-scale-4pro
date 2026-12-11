@@ -288,6 +288,9 @@ function esc(value) {
     .replaceAll('"', "&quot;");
 }
 
+// Shared with the trend panel (trend.js imports these from this module).
+export { STRINGS, langOf, esc };
+
 class XiaomiScalePanel extends HTMLElement {
   constructor() {
     super();
@@ -377,6 +380,7 @@ class XiaomiScalePanel extends HTMLElement {
         .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; max-width: 320px; }
         .sources label { display: flex; gap: 8px; align-items: center; padding: 6px 0; }
         .step-inactive { opacity: .45; pointer-events: none; }
+        .invalid { border-color: #ef5350 !important; outline: 1px solid #ef5350; }
       </style>
       <div class="wrap">
         <header>
@@ -423,7 +427,7 @@ class XiaomiScalePanel extends HTMLElement {
           <div id="mergeStep2">
             <h4 data-i18n="mergeStep2"></h4>
             <label class="field"><span data-i18n="name"></span><input id="mergeName" type="text"></label>
-            <label class="field"><span data-i18n="heightCm"></span><input id="mergeHeight" type="number" min="50" max="250" step="1"></label>
+            <label class="field"><span data-i18n="heightCm"></span><input id="mergeHeight" type="number" min="50" max="300" step="1"></label>
             <label class="field"><span data-i18n="sex"></span>
               <select id="mergeSex"><option value="male"></option><option value="female"></option></select>
             </label>
@@ -439,10 +443,15 @@ class XiaomiScalePanel extends HTMLElement {
         <section id="membersView" hidden>
           <h3 data-i18n="members"></h3>
           <div id="memberList"></div>
-          <div id="memberFormCard" style="margin-top:20px">
+          <div style="text-align:center;margin-top:12px">
+            <button id="addMemberBtn" class="secondary">+</button>
+          </div>
+        </section>
+        <div class="modal" id="memberModal">
+          <div class="card">
             <h4 id="memberFormTitle"></h4>
             <label class="field"><span data-i18n="name"></span><input id="memberName" type="text"></label>
-            <label class="field"><span data-i18n="heightCm"></span><input id="memberHeight" type="number" min="50" max="250" step="1"></label>
+            <label class="field"><span data-i18n="heightCm"></span><input id="memberHeight" type="number" min="50" max="300" step="1"></label>
             <label class="field"><span data-i18n="sex"></span>
               <select id="memberSex"><option value="male"></option><option value="female"></option></select>
             </label>
@@ -450,13 +459,10 @@ class XiaomiScalePanel extends HTMLElement {
             <label class="field"><span data-i18n="slot"></span><select id="memberSlot"></select></label>
             <div style="display:flex;gap:8px">
               <button id="saveMemberBtn"></button>
-              <button id="cancelEditBtn" class="secondary" hidden></button>
+              <button id="cancelEditBtn" class="secondary"></button>
             </div>
           </div>
-          <div style="text-align:center;margin-top:12px">
-            <button id="addMemberBtn" class="secondary">+</button>
-          </div>
-        </section>
+        </div>
         <div class="modal" id="opsModal">
           <div class="card">
             <h3><span data-i18n="operations"></span> · <span id="opsCount"></span></h3>
@@ -483,7 +489,87 @@ class XiaomiScalePanel extends HTMLElement {
       </div>`;
     this._applyI18n();
     this._bind();
+    this._initDateBounds();
+    this._validateMemberForm();
     this._showView("data");
+  }
+
+  _initDateBounds() {
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, "0");
+    const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    for (const id of ["memberBirthdate", "mergeBirthdate"]) {
+      const el = this.shadowRoot.getElementById(id);
+      if (el) {
+        el.min = "1900-01-01";
+        el.max = today;
+      }
+    }
+  }
+
+  _isValidBirthdate(value) {
+    if (!value) return false;
+    const parsed = new Date(`${value}T00:00:00`);
+    if (Number.isNaN(parsed.getTime())) return false;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    return parsed <= today && parsed >= new Date(1900, 0, 1);
+  }
+
+  _memberFormValid() {
+    const root = this.shadowRoot;
+    const name = root.getElementById("memberName").value.trim();
+    const height = Number(root.getElementById("memberHeight").value);
+    const birthdate = root.getElementById("memberBirthdate").value;
+    return {
+      name: name.length > 0,
+      height: height >= 50 && height <= 300,
+      birthdate: this._isValidBirthdate(birthdate),
+    };
+  }
+
+  _validateMemberForm() {
+    const root = this.shadowRoot;
+    if (!root.getElementById("memberName")) return true;
+    const validity = this._memberFormValid();
+    for (const [field, ok] of Object.entries(validity)) {
+      const el = root.getElementById(
+        field === "name" ? "memberName" : field === "height" ? "memberHeight" : "memberBirthdate"
+      );
+      if (el) el.classList.toggle("invalid", !ok);
+    }
+    const allValid = Object.values(validity).every(Boolean);
+    const saveBtn = root.getElementById("saveMemberBtn");
+    if (saveBtn) saveBtn.disabled = !allValid;
+    return allValid;
+  }
+
+  _mergeProfileValid() {
+    const root = this.shadowRoot;
+    const name = root.getElementById("mergeName")?.value.trim() || "";
+    const height = Number(root.getElementById("mergeHeight")?.value);
+    const birthdate = root.getElementById("mergeBirthdate")?.value || "";
+    return {
+      name: name.length > 0,
+      height: height >= 50 && height <= 300,
+      birthdate: this._isValidBirthdate(birthdate),
+    };
+  }
+
+  _validateMergeForm() {
+    const root = this.shadowRoot;
+    if (!root.getElementById("mergeName")) return true;
+    const validity = this._mergeProfileValid();
+    const ids = { name: "mergeName", height: "mergeHeight", birthdate: "mergeBirthdate" };
+    for (const [field, ok] of Object.entries(validity)) {
+      root.getElementById(ids[field])?.classList.toggle("invalid", !ok);
+    }
+    const allValid = Object.values(validity).every(Boolean);
+    if (this._mergeStep === 2) {
+      const nextBtn = root.getElementById("mergeNext");
+      if (nextBtn) nextBtn.disabled = !allValid;
+    }
+    return allValid;
   }
 
   _applyI18n() {
@@ -555,9 +641,15 @@ class XiaomiScalePanel extends HTMLElement {
     $("opsCancelBtn").addEventListener("click", () => this._closeOpsModal());
     $("addMemberBtn").addEventListener("click", () => {
       this._resetMemberForm();
+      this._openMemberModal();
       $("memberName").focus();
-      $("memberFormCard").scrollIntoView({ behavior: "smooth", block: "nearest" });
     });
+    for (const id of ["memberName", "memberHeight", "memberBirthdate"]) {
+      $(id).addEventListener("input", () => this._validateMemberForm());
+    }
+    for (const id of ["mergeName", "mergeHeight", "mergeBirthdate"]) {
+      $(id).addEventListener("input", () => this._validateMergeForm());
+    }
     $("queryBtn").addEventListener("click", () => this._loadEntries(true));
     $("loadMoreBtn").addEventListener("click", () => this._loadEntries(false));
     $("checkAll").addEventListener("change", (ev) => {
@@ -568,7 +660,10 @@ class XiaomiScalePanel extends HTMLElement {
       this._renderRows();
     });
     $("saveMemberBtn").addEventListener("click", () => this._saveMember());
-    $("cancelEditBtn").addEventListener("click", () => this._resetMemberForm());
+    $("cancelEditBtn").addEventListener("click", () => {
+      this._closeMemberModal();
+      this._resetMemberForm();
+    });
     $("pinOk").addEventListener("click", () => this._resolvePin(true));
     $("pinCancel").addEventListener("click", () => this._resolvePin(false));
     $("pinInput").addEventListener("keydown", (ev) => {
@@ -576,7 +671,10 @@ class XiaomiScalePanel extends HTMLElement {
       if (ev.key === "Escape") this._resolvePin(false);
     });
     $("mergeBack").addEventListener("click", () => {
-      if (this._mergeStep > 1) { this._mergeStep -= 1; this._updateMergeStepUi(); }
+      if (this._mergeStep > 1) {
+        this._mergeStep -= 1;
+        this._invalidateMergeAfter(this._mergeStep);
+      }
     });
     $("mergeNext").addEventListener("click", () => this._mergeNext());
   }
@@ -636,26 +734,45 @@ class XiaomiScalePanel extends HTMLElement {
     if (box) box.textContent = message || "";
   }
 
-  _resetMergeState() {
+  _clearMergeAfter(step) {
+    // Only the current and earlier steps keep their data; anything entered
+    // for later steps is discarded so a new pass never inherits stale input.
     const root = this.shadowRoot;
+    if (step < 2) {
+      for (const id of ["mergeName", "mergeHeight", "mergeBirthdate"]) {
+        const el = root.getElementById(id);
+        if (el) {
+          el.value = "";
+          el.classList.remove("invalid");
+        }
+      }
+      const sex = root.getElementById("mergeSex");
+      if (sex) sex.value = "male";
+    }
+    if (step < 3) {
+      this._mergeSlot = 0;
+    }
+  }
+
+  _invalidateMergeAfter(step) {
+    this._clearMergeAfter(step);
+    this._updateMergeStepUi();
+  }
+
+  _resetMergeState() {
     this._mergeStep = 1;
     this._mergeSources.clear();
-    this._mergeSlot = 0;
-    const name = root.getElementById("mergeName");
-    const height = root.getElementById("mergeHeight");
-    const birthdate = root.getElementById("mergeBirthdate");
-    const sex = root.getElementById("mergeSex");
-    if (name) name.value = "";
-    if (height) height.value = "";
-    if (birthdate) birthdate.value = "";
-    if (sex) sex.value = "male";
+    this._clearMergeAfter(1);
     this._updateMergeStepUi();
     this._renderMergeSources();
   }
 
   _destroyViewState(view) {
     if (view === "merge") this._resetMergeState();
-    else if (view === "members") this._resetMemberForm();
+    else if (view === "members") {
+      this._closeMemberModal();
+      this._resetMemberForm();
+    }
     else if (view === "data") {
       this._selected.clear();
       this._renderRows();
@@ -941,6 +1058,14 @@ class XiaomiScalePanel extends HTMLElement {
     sel.innerHTML = html;
   }
 
+  _openMemberModal() {
+    this.shadowRoot.getElementById("memberModal")?.classList.add("open");
+  }
+
+  _closeMemberModal() {
+    this.shadowRoot.getElementById("memberModal")?.classList.remove("open");
+  }
+
   _resetMemberForm() {
     const root = this.shadowRoot;
     this._editingMemberId = null;
@@ -950,8 +1075,9 @@ class XiaomiScalePanel extends HTMLElement {
     root.getElementById("memberSex").value = "male";
     root.getElementById("saveMemberBtn").textContent = this.t("addMember");
     root.getElementById("memberFormTitle").textContent = this.t("addMember");
-    root.getElementById("cancelEditBtn").hidden = true;
+    root.getElementById("cancelEditBtn").hidden = false;
     this._renderMemberSlotOptions(0);
+    this._validateMemberForm();
   }
 
   _renderMembers() {
@@ -1025,6 +1151,8 @@ class XiaomiScalePanel extends HTMLElement {
     root.getElementById("memberFormTitle").textContent = this.t("edit");
     root.getElementById("cancelEditBtn").hidden = false;
     this._renderMemberSlotOptions(m.profile_id || 0);
+    this._validateMemberForm();
+    this._openMemberModal();
   }
 
   async _saveMember() {
@@ -1032,7 +1160,7 @@ class XiaomiScalePanel extends HTMLElement {
     const name = root.getElementById("memberName").value.trim();
     const height = Number(root.getElementById("memberHeight").value);
     const birthdate = root.getElementById("memberBirthdate").value;
-    if (!name || !(height >= 50 && height <= 250) || !birthdate) {
+    if (!this._validateMemberForm()) {
       this._toast(this.t("fillProfile"));
       return;
     }
@@ -1055,6 +1183,7 @@ class XiaomiScalePanel extends HTMLElement {
         await this._call("xiaomi_scale_4pro/member_create", payload);
       }
       this._toast(this.t("memberSaved"));
+      this._closeMemberModal();
       this._resetMemberForm();
       await this._loadMembers();
       this._renderMembers();
@@ -1096,6 +1225,9 @@ class XiaomiScalePanel extends HTMLElement {
         const id = el.getAttribute("data-source");
         if (el.checked) this._mergeSources.add(id);
         else this._mergeSources.delete(id);
+        // Changing the sources invalidates every later step's input.
+        this._clearMergeAfter(1);
+        this._updateMergeStepUi();
       });
     });
   }
@@ -1136,8 +1268,12 @@ class XiaomiScalePanel extends HTMLElement {
         .classList.toggle("step-inactive", step !== this._mergeStep);
     }
     root.getElementById("mergeBack").style.visibility = this._mergeStep > 1 ? "" : "hidden";
-    root.getElementById("mergeNext").textContent =
-      this.t(this._mergeStep === 4 ? "execute" : "next");
+    const nextBtn = root.getElementById("mergeNext");
+    nextBtn.textContent = this.t(this._mergeStep === 4 ? "execute" : "next");
+    nextBtn.disabled =
+      (this._mergeStep === 1 && this._mergeSources.size < 2) ||
+      (this._mergeStep === 2 &&
+        !Object.values(this._mergeProfileValid()).every(Boolean));
     if (this._mergeStep === 3) this._renderSlots();
     if (this._mergeStep === 4) this._renderMergeSummary();
   }
@@ -1160,10 +1296,7 @@ class XiaomiScalePanel extends HTMLElement {
       if (this._mergeSources.size < 2) { this._toast(this.t("chooseSources")); return; }
       this._mergeStep = 2;
     } else if (this._mergeStep === 2) {
-      const name = root.getElementById("mergeName").value.trim();
-      const height = Number(root.getElementById("mergeHeight").value);
-      const birthdate = root.getElementById("mergeBirthdate").value;
-      if (!name || !(height >= 50 && height <= 250) || !birthdate) {
+      if (!this._validateMergeForm()) {
         this._toast(this.t("fillProfile"));
         return;
       }

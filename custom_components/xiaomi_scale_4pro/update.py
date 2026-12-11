@@ -16,6 +16,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from .const import DOMAIN
 from .coordinator import Scale4ProCoordinator
 from .entity_helpers import main_device_info
+from .texts import firmware_label, firmware_update_suffix
 
 
 async def async_setup_entry(
@@ -32,7 +33,6 @@ class Scale4ProFirmwareUpdateEntity(UpdateEntity):
     """Surface the scale firmware version as an update entity."""
 
     _attr_has_entity_name = True
-    _attr_translation_key = "firmware"
     _attr_device_class = UpdateDeviceClass.FIRMWARE
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
@@ -44,6 +44,19 @@ class Scale4ProFirmwareUpdateEntity(UpdateEntity):
         )
         self._attr_installed_version = coordinator.device_state.sw_version
         self._attr_latest_version = coordinator.device_state.sw_version
+        self._attr_name = self._display_name()
+
+    def _display_name(self) -> str:
+        """Entity name carrying the version, e.g. 'Firmware 2.1.1_0052.0042'."""
+        label = firmware_label(self._coordinator.language)
+        version = self._attr_installed_version
+        if not version:
+            return label
+        suffix = ""
+        latest = self._attr_latest_version
+        if latest and latest != version:
+            suffix = firmware_update_suffix(self._coordinator.language)
+        return f"{label} {version}{suffix}"
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
@@ -57,4 +70,5 @@ class Scale4ProFirmwareUpdateEntity(UpdateEntity):
         if version != self._attr_installed_version:
             self._attr_installed_version = version
             self._attr_latest_version = version
+            self._attr_name = self._display_name()
         self.async_write_ha_state()

@@ -179,6 +179,13 @@
           "use_token": "BLE トークンを保存",
           "use_beaconkey": "Beaconkey を保存"
         }
+      },
+      "cloud_sync_overwrite": {
+        "title": "上書きの選択",
+        "description": "これらのユーザーが同期されます（{selected_count} 件選択中）。既存データを上書きするユーザーを選んでください。HAOS {ha_used}/{ha_max}、Mi Home {mi_used}/{mi_max}。",
+        "data": {
+          "overwrite_pairs": "上書き (未選択は追記)"
+        }
       }
     },
     "progress": {

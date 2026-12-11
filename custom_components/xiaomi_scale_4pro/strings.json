@@ -179,6 +179,13 @@
           "use_token": "Save BLE token",
           "use_beaconkey": "Save beaconkey"
         }
+      },
+      "cloud_sync_overwrite": {
+        "title": "Overwrite Selection",
+        "description": "These users will be synced ({selected_count} selected). Optionally choose which of them overwrite existing data. HAOS {ha_used}/{ha_max}, Mi Home {mi_used}/{mi_max}.",
+        "data": {
+          "overwrite_pairs": "Overwrite (unchecked = merge)"
+        }
       }
     },
     "progress": {
