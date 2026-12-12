@@ -15,7 +15,10 @@ from typing import Any
 from bleak import BleakClient
 from bleak_retry_connector import establish_connection
 
-from homeassistant.components.bluetooth import async_ble_device_from_address
+from homeassistant.components.bluetooth import (
+    async_ble_device_from_address,
+    async_discovered_service_info,
+)
 from homeassistant.core import callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.issue_registry import (
@@ -181,6 +184,42 @@ class GattRuntimeMixin:
             self._async_run_gatt_session(ble_device),
             name=f"xiaomi_scale_4pro_gatt_{self.mac}",
         )
+    async def _async_gatt_watch(self) -> None:
+        """Periodically retry GATT sessions from the discovered-device list.
+
+        HA's bluetooth stack does not re-dispatch identical advertisements
+        to callbacks, so a scale that keeps re-advertising the same wakeup
+        frame may never re-trigger _maybe_start_gatt_session.  The watch
+        loop polls the connectable discovered list instead and starts a
+        session when the scale is currently visible, at most once a minute
+        and never while a session or failure backoff is active.
+        """
+        while not self._stopped:
+            try:
+                await self._async_gatt_watch_tick()
+            except Exception as err:  # noqa: BLE001 - watch must keep running
+                _LOGGER.debug("GATT watch tick failed: %s", err)
+            await asyncio.sleep(20)
+
+    async def _async_gatt_watch_tick(self) -> None:
+        """One watch pass: start a session if the scale is currently visible."""
+        if self._stopped or not self._enable_gatt or not self._ble_token:
+            return
+        if self._gatt_task is not None and not self._gatt_task.done():
+            return
+        now = time.monotonic()
+        if now < self._gatt_paused_until:
+            return
+        if now - self._last_gatt_attempt < 60:
+            return
+        infos = async_discovered_service_info(self.hass, connectable=True)
+        match = next(
+            (info for info in infos if info.address.upper() == self.mac), None
+        )
+        if match is None:
+            return
+        self._maybe_start_gatt_session(match.device)
+
     def _login_issue_id(self) -> str:
         return f"gatt_login_failed_{self.entry.entry_id}"
 

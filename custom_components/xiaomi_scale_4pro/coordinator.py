@@ -127,6 +127,8 @@ class Scale4ProCoordinator(RecordOperationsMixin, CloudSyncMixin, GattRuntimeMix
         self._last_gatt_attempt: float = 0.0
         self._gatt_paused_until: float = 0.0
         self._gatt_failure_streak: int = 0
+        self._gatt_watch_task: asyncio.Task[None] | None = None
+        self._last_adv_seen: float = 0.0
         self._device_info_fetched: bool = False
         self._cached_cloud_members: list[CloudMember] = []
         self._stopped = False
@@ -294,6 +296,11 @@ class Scale4ProCoordinator(RecordOperationsMixin, CloudSyncMixin, GattRuntimeMix
             len(self.members),
             self._enable_gatt,
         )
+        if self._gatt_watch_task is None or self._gatt_watch_task.done():
+            self._gatt_watch_task = self.hass.async_create_task(
+                self._async_gatt_watch(),
+                name=f"xiaomi_scale_4pro_gatt_watch_{self.mac}",
+            )
 
     @callback
     def async_stop(self) -> None:
@@ -309,6 +316,9 @@ class Scale4ProCoordinator(RecordOperationsMixin, CloudSyncMixin, GattRuntimeMix
         if self._gatt_task is not None and not self._gatt_task.done():
             self._gatt_task.cancel()
             self._gatt_task = None
+        if self._gatt_watch_task is not None and not self._gatt_watch_task.done():
+            self._gatt_watch_task.cancel()
+            self._gatt_watch_task = None
 
     @property
     def defer_reload(self) -> bool:
@@ -378,6 +388,7 @@ class Scale4ProCoordinator(RecordOperationsMixin, CloudSyncMixin, GattRuntimeMix
         service_info: BluetoothServiceInfoBleak,
         change: BluetoothChange,
     ) -> None:
+        self._last_adv_seen = time.monotonic()
         if service_info.rssi is not None and service_info.rssi != self.device_state.rssi:
             self.device_state = replace(self.device_state, rssi=service_info.rssi)
 
@@ -409,14 +420,7 @@ class Scale4ProCoordinator(RecordOperationsMixin, CloudSyncMixin, GattRuntimeMix
         elif service_info.rssi is not None:
             self._notify_listeners()
 
-        # Only connectable advertisements can lead to a GATT session; idle
-        # non-connectable frames still feed RSSI/passive parsing above but
-        # must not spawn doomed connection attempts while the scale sleeps.
-        if (
-            self._enable_gatt
-            and not self._stopped
-            and getattr(service_info, "connectable", True)
-        ):
+        if self._enable_gatt and not self._stopped:
             self._maybe_start_gatt_session(service_info.device)
 
     @callback

@@ -963,3 +963,46 @@ def test_firmware_update_entity_tracks_device_state():
     entity._handle_coordinator_update()
     assert entity.installed_version == "2.1.2_0001.0001"
     assert entity.latest_version == "2.1.2_0001.0001"
+
+
+def test_nonconnectable_adv_still_triggers_gatt_session():
+    async def scenario():
+        coordinator, hass, _mod = _coordinator()
+        coordinator._ble_token = bytes.fromhex("00" * 12)
+        coordinator._enable_gatt = True
+
+        info = _ServiceInfo(b"")
+        info.service_data = {}
+        info.device = object()
+        info.connectable = False
+        coordinator._handle_ble_advertisement(info, None)
+        assert coordinator._gatt_task is not None
+        await hass.async_drain()
+
+    asyncio.run(scenario())
+
+
+def test_gatt_watch_tick_starts_session_from_discovered(monkeypatch):
+    from types import SimpleNamespace
+
+    gr_mod = load_module("gatt_runtime")
+    fake_device = object()
+    monkeypatch.setattr(
+        gr_mod,
+        "async_discovered_service_info",
+        lambda hass, connectable=False: [
+            SimpleNamespace(address=MAC, device=fake_device)
+        ],
+    )
+
+    async def scenario():
+        coordinator, hass, _mod = _coordinator()
+        coordinator._ble_token = bytes.fromhex("00" * 12)
+        coordinator._enable_gatt = True
+        coordinator._last_gatt_attempt = 0.0
+
+        await coordinator._async_gatt_watch_tick()
+        assert coordinator._gatt_task is not None
+        await hass.async_drain()
+
+    asyncio.run(scenario())
